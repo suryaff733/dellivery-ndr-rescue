@@ -1,1 +1,80 @@
-# dellivery-ndr-rescue
+# Dellivery NDR Rescue
+
+An AI agent that rescues failed cash-on-delivery shipments (NDRs) for Dellivery: it messages the customer in their own language (English, Hinglish, Hindi, Tamil), fixes the problem (new slot, corrected address, switch to prepaid, or return), and writes the outcome back to the TMS **exactly once**, even when the TMS fails or loses responses.
+
+> India AI Open 2026, Round 2, Forward Deployed Engineer · Build.
+
+## How it works (short)
+
+```
+TMS NDR feed ──poll──▶ conversation engine ──▶ customer chat (WhatsApp-style)
+                         │   rules first, Gemini fallback (masked text only)
+                         │   code validates every outcome, customer confirms
+                         ▼
+                TMS write-back (Idempotency-Key + retries + reconcile) ──▶ timeline + ops console
+```
+
+- **The LLM only understands; code decides and acts.** Known phrasings are handled by local rules (free, instant, private). Anything else goes to Gemini, which returns structured fields only. Customer-facing text always comes from reviewed templates, so the bot cannot promise refunds or discounts.
+- **Exactly-once write-back.** Every write carries a stable `Idempotency-Key` (NDR + action + payload). Retries reuse it. If retries run out, we re-read the shipment to see whether the write landed (the "lost response" case).
+- **PII never reaches the LLM.** All digits and e-mails are masked before any LLM call; the customer's name and stored address are never sent. Addresses are parsed locally.
+
+## Feature status
+
+| ID | Requirement | Status |
+|---|---|---|
+| M1 | Discovery note ([docs/discovery.md](docs/discovery.md)) | ✅ |
+| M2 | TMS client: retries + backoff, rate limit, pagination, idempotent writes | ✅ tested |
+| M3 | Conversation agent: per-reason flow, language match, confirm-back, one reminder, polite close | ✅ |
+| M4 | Write-back + per-shipment timeline | ✅ write-back + timeline storage; timeline view in console 🚧 |
+| M5 | Ops console: list, filters, conversation view, takeover, metrics | 🚧 |
+| M6 | Safety: PII masking, no promises, STOP opt-out | ✅ |
+| G1 | Eval harness on 300 samples + ₹ cost per rescue | ✅ (`npm run eval`) |
+| G2 | Per-brand config | 🚧 |
+| Bonus | Pincode serviceability check · Hindi/Tamil script replies | ✅ |
+
+## Eval results (`npm run eval`)
+
+Against a fake TMS that fails 15% of requests and **loses 20% of write responses after applying them**:
+
+- Outcome accuracy on the 300 sample conversations: **300/300** (all four languages, all nine outcomes)
+- Double write-backs: **0**
+- LLM calls: 0 on the samples (rules cover them), so ₹0 per rescue on this set. New phrasings fall back to Gemini; see the cost section once measured on live traffic.
+
+> Honest note: the rules were written while looking at these samples, so this score is optimistic. The Gemini fallback is there for phrasings the rules have not seen.
+
+## Required test hooks
+
+Enabled when `EVAL_HOOKS_ENABLED=true`.
+
+```
+POST /api/eval/conversations            {"awb", "tms_api_key"}  -> {"conversation_id", "messages":[{"text"}]}
+POST /api/eval/conversations/{id}/messages   {"text"}           -> {"messages":[{"text"}]}
+```
+
+The second call returns only after any TMS write-back has finished.
+
+## Run locally
+
+```bash
+cp .env.example .env     # fill in DATABASE_URL, GEMINI_API_KEY, TMS_API_KEY
+npm install
+npm run dev              # http://localhost:3000
+npm test                 # unit tests
+npm run eval             # eval harness (add -- --llm to use Gemini for unknown phrasings)
+```
+
+Create a TMS sandbox key with `POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants {"name": "..."}`.
+
+## Project layout
+
+```
+src/tms/        TMS client, rate limiter, types
+src/agent/      engine (state machine), rules, LLM, PII masking, templates, write-back
+src/db/         Postgres + in-memory storage
+src/eval/       fake TMS + eval harness
+docs/           discovery note
+```
+
+## AI usage log
+
+Built with Claude Code (Anthropic) as a pair programmer. I specified the design, reviewed every file, and can explain each part. Gemini (`gemini-3.5-flash-lite`) is used at runtime only as a fallback classifier.
