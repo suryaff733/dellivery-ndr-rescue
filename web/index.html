@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dellivery NDR Rescue · live demo</title>
+  <meta name="description" content="An agent that rescues failed COD deliveries over chat in English, Hinglish, Hindi and Tamil, and writes the outcome back to the TMS." />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo">D</span> Dellivery <b>NDR Rescue</b></div>
+    <div class="api" id="api"><span class="dot"></span><span id="apiText">Checking API…</span></div>
+  </header>
+
+  <main>
+    <section class="intro">
+      <h1>Rescue a failed delivery, live</h1>
+      <p>Pick why the courier failed and the customer's language. The agent opens the chat on WhatsApp-style messaging, understands the reply, and writes the result back to the shipment system. Every write is real: it lands in the TMS sandbox you see on the right.</p>
+      <form id="setup" class="setup">
+        <label>Failure reason
+          <select id="reason">
+            <option value="CUSTOMER_NOT_REACHABLE">Customer not reachable</option>
+            <option value="ADDRESS_ISSUE">Address issue</option>
+            <option value="COD_NOT_READY">Cash not ready (COD)</option>
+            <option value="FUTURE_DELIVERY_REQUESTED">Asked for a later day</option>
+            <option value="CUSTOMER_REFUSED">Customer refused</option>
+          </select>
+        </label>
+        <label>Language
+          <select id="language">
+            <option value="en">English</option>
+            <option value="hinglish">Hinglish</option>
+            <option value="hi">हिन्दी</option>
+            <option value="ta">தமிழ்</option>
+          </select>
+        </label>
+        <button type="submit" id="startBtn">Start chat</button>
+      </form>
+      <p class="hint" id="coldHint" hidden>The API is on a free server that may be waking up. The first chat can take up to a minute.</p>
+    </section>
+
+    <section class="stage">
+      <div class="phone">
+        <div class="chat-head">
+          <div class="avatar">D</div>
+          <div><div class="who">Dellivery</div><div class="sub" id="chatSub">Start a chat to begin</div></div>
+        </div>
+        <div class="chat" id="chat" aria-live="polite">
+          <div class="empty">Choose a scenario and press <b>Start chat</b>.</div>
+        </div>
+        <div class="chips" id="chips"></div>
+        <form class="composer" id="composer">
+          <input id="text" autocomplete="off" placeholder="Type as the customer…" disabled maxlength="1000" />
+          <button id="sendBtn" disabled aria-label="Send">➤</button>
+        </form>
+      </div>
+
+      <aside class="tms">
+        <h2>What the TMS shows now</h2>
+        <dl class="facts">
+          <div><dt>AWB</dt><dd id="fAwb">—</dd></div>
+          <div><dt>Shipment status</dt><dd id="fStatus">—</dd></div>
+          <div><dt>Next attempt</dt><dd id="fNext">—</dd></div>
+          <div><dt>Payment</dt><dd id="fPay">—</dd></div>
+          <div><dt>Pincode</dt><dd id="fPin">—</dd></div>
+          <div><dt>Opted out</dt><dd id="fOpt">—</dd></div>
+          <div><dt>Conversation</dt><dd id="fState">—</dd></div>
+        </dl>
+        <h3>Timeline</h3>
+        <ol class="timeline" id="timeline"><li class="muted">Nothing yet</li></ol>
+        <p class="note">Replies come only from reviewed templates. The language model, when used, only classifies the message, and sees it with phone numbers and emails masked. Customer names and addresses never go to it.</p>
+      </aside>
+    </section>
+
+    <section class="how">
+      <h2>What to try</h2>
+      <ul>
+        <li><b>Say "yes" twice.</b> The delivery is booked once: every write carries an idempotency key, and the agent checks the TMS before retrying.</li>
+        <li><b>Ask for Sunday</b>, or a week away. The agent offers the allowed days instead.</li>
+        <li><b>Send a wrong pincode</b> like 41102. It asks again before writing anything.</li>
+        <li><b>Ask for a discount.</b> It won't promise refunds or discounts.</li>
+        <li><b>Send STOP.</b> The customer is opted out in the TMS, and the bot stays silent after that.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>Built for India AI Open · <a href="https://github.com/suryaff733/dellivery-ndr-rescue">Source on GitHub</a></footer>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

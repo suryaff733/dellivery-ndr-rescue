@@ -2,6 +2,7 @@ import Fastify from 'fastify';
 import { config } from './config.js';
 import { RescueService } from './service.js';
 import { TmsError } from './tms/client.js';
+import { registerCors, registerDemoRoutes } from './demo.js';
 
 export interface HealthInfo {
   db: 'postgres' | 'memory';
@@ -11,7 +12,11 @@ export interface HealthInfo {
 
 export async function buildServer(service: RescueService, health: HealthInfo = { db: 'memory', dbHost: null, dbError: null }) {
   // Request logs carry no bodies, so no customer PII ends up in logs.
-  const app = Fastify({ logger: { level: 'info' } });
+  const app = Fastify({ logger: { level: 'info' }, trustProxy: true });
+
+  registerCors(app);
+  // Preflight requests need a matching route; the CORS hook answers them first.
+  app.options('/api/demo/*', async (_req, reply) => reply.code(204).send());
 
   app.get('/health', async () => ({ ok: true, ...health }));
 
@@ -40,6 +45,8 @@ export async function buildServer(service: RescueService, health: HealthInfo = {
       return { messages: res.messages.map((t) => ({ text: t })) };
     });
   }
+
+  registerDemoRoutes(app, service);
 
   return app;
 }

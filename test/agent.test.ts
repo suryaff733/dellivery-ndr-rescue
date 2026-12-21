@@ -176,3 +176,23 @@ describe('database url', () => {
     assert.doesNotMatch(describeDb('postgresql://u:secret@h/db'), /secret/);
   });
 });
+
+import { registerCors, registerDemoRoutes } from '../src/demo.js';
+import Fastify from 'fastify';
+describe('demo api', () => {
+  it('only serves sandbox conversations and allows the Vercel origin', async () => {
+    const { service, start } = setup();
+    const app = Fastify();
+    registerCors(app);
+    app.options('/api/demo/*', async (_r, rep) => rep.code(204).send());
+    registerDemoRoutes(app, service);
+    const evalConv = await start();
+    const res = await app.inject({ method: 'GET', url: `/api/demo/conversations/${evalConv.conv.id}` });
+    assert.equal(res.statusCode, 404);
+    const pre = await app.inject({ method: 'OPTIONS', url: '/api/demo/start', headers: { origin: 'https://dellivery-ndr-rescue.vercel.app' } });
+    assert.equal(pre.statusCode, 204);
+    assert.equal(pre.headers['access-control-allow-origin'], 'https://dellivery-ndr-rescue.vercel.app');
+    const bad = await app.inject({ method: 'OPTIONS', url: '/api/demo/start', headers: { origin: 'https://evil.example' } });
+    assert.equal(bad.headers['access-control-allow-origin'], undefined);
+  });
+});
