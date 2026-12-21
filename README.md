@@ -4,7 +4,8 @@ An AI agent that rescues failed cash-on-delivery shipments (NDRs) for Dellivery:
 
 > India AI Open 2026, Round 2, Forward Deployed Engineer · Build.
 >
-> **Live:** https://dellivery-ndr-rescue-b44u.onrender.com (health check: `/health`)
+> **Live demo (try it):** https://dellivery-ndr-rescue-lemon.vercel.app
+> **API:** https://dellivery-ndr-rescue-b44u.onrender.com (health check: `/health`)
 
 ## How it works (short)
 
@@ -69,6 +70,7 @@ Create a TMS sandbox key with `POST https://d2fx6o52qv8n2b.cloudfront.net/v1/san
 
 ## Deployment
 
+- **Frontend:** static page in [web/](web/) on Vercel (project root `web/`, no build step). Every push to `main` redeploys it. It talks to the API's `/api/demo/*` routes, which use the server's own sandbox key, so no key is ever in the browser.
 - **App:** Render web service (free), defined in [render.yaml](render.yaml). Every push to `main` redeploys automatically.
 - **Database:** Postgres. `DATABASE_URL` may be Render's internal address; the app switches to the external TLS host itself (see `src/db/url.ts`). If Postgres is unreachable the app still serves requests from memory and `/health` reports why.
 - **Keep-awake:** a scheduled GitHub Action pings `/health` every ~5 minutes (repo variable `LIVE_URL`), so the free instance never sleeps during grading.
