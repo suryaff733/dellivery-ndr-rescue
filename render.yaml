@@ -1,0 +1,27 @@
+# Render Blueprint: Render → New → Blueprint → pick this repo.
+# Secrets marked `sync: false` are asked for once, in the Render dashboard.
+services:
+  - type: web
+    name: dellivery-ndr-rescue
+    runtime: node
+    plan: free
+    region: singapore
+    buildCommand: npm ci && npm run build
+    startCommand: npm start
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: TMS_BASE_URL
+        value: https://d2fx6o52qv8n2b.cloudfront.net
+      - key: EVAL_HOOKS_ENABLED
+        value: "true"
+      - key: DATABASE_URL # Neon connection string
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: TMS_API_KEY
+        sync: false
