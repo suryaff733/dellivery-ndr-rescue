@@ -1,5 +1,6 @@
 import pg from 'pg';
 import type { ChatMessage, Conversation, TimelineEvent } from '../agent/conversation.js';
+import { pgConfigFromUrl } from './url.js';
 
 export interface ConversationFilter {
   state?: string;
@@ -72,8 +73,13 @@ export class PgRepo implements Repo {
   constructor(private readonly pool: pg.Pool) {}
 
   static async connect(url: string): Promise<PgRepo> {
-    const pool = new pg.Pool({ connectionString: url, max: 5 });
-    await pool.query(SCHEMA);
+    const pool = new pg.Pool({ ...pgConfigFromUrl(url), max: 5, connectionTimeoutMillis: 10_000 });
+    try {
+      await pool.query(SCHEMA);
+    } catch (err) {
+      await pool.end().catch(() => undefined);
+      throw err;
+    }
     return new PgRepo(pool);
   }
 

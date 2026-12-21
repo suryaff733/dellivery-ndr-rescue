@@ -160,3 +160,19 @@ describe('helpers', () => {
     assert.equal(checkReattemptDate(0, new Date('2026-12-21T19:00:00Z')).ok, true);
   });
 });
+
+import { pgConfigFromUrl, describeDb } from '../src/db/url.js';
+describe('database url', () => {
+  it("turns Render's internal host into the external one with TLS", () => {
+    const c = pgConfigFromUrl('postgresql://u:secret@dpg-abc123-a/db');
+    assert.match(String(c.connectionString), /@dpg-abc123-a\.oregon-postgres\.render\.com\/db/);
+    assert.ok(c.ssl);
+  });
+  it('leaves other hosts alone', () => {
+    const c = pgConfigFromUrl('postgresql://u:p@kodama.proxy.rlwy.net:36770/railway');
+    assert.equal(c.ssl, undefined);
+  });
+  it('never shows the password', () => {
+    assert.doesNotMatch(describeDb('postgresql://u:secret@h/db'), /secret/);
+  });
+});

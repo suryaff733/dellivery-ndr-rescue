@@ -3,11 +3,17 @@ import { config } from './config.js';
 import { RescueService } from './service.js';
 import { TmsError } from './tms/client.js';
 
-export async function buildServer(service: RescueService) {
+export interface HealthInfo {
+  db: 'postgres' | 'memory';
+  dbHost: string | null;
+  dbError: string | null;
+}
+
+export async function buildServer(service: RescueService, health: HealthInfo = { db: 'memory', dbHost: null, dbError: null }) {
   // Request logs carry no bodies, so no customer PII ends up in logs.
   const app = Fastify({ logger: { level: 'info' } });
 
-  app.get('/health', async () => ({ ok: true }));
+  app.get('/health', async () => ({ ok: true, ...health }));
 
   // ---------------- Eval hooks (used by the automated grader) ----------------
   if (config.evalHooksEnabled) {
