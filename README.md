@@ -4,7 +4,7 @@ An AI agent that rescues failed cash-on-delivery shipments (NDRs) for Dellivery:
 
 > India AI Open 2026, Round 2, Forward Deployed Engineer · Build.
 >
-> **Live:** https://dellivery-ndr-rescue-production-0cc4c802.up.railway.app (health check: `/health`)
+> **Live:** https://dellivery-ndr-rescue-b44u.onrender.com (health check: `/health`)
 
 ## How it works (short)
 
@@ -66,6 +66,13 @@ npm run eval             # eval harness (add -- --llm to use Gemini for unknown 
 ```
 
 Create a TMS sandbox key with `POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants {"name": "..."}`.
+
+## Deployment
+
+- **App:** Render web service (free), defined in [render.yaml](render.yaml). Every push to `main` redeploys automatically.
+- **Database:** Postgres. `DATABASE_URL` may be Render's internal address; the app switches to the external TLS host itself (see `src/db/url.ts`). If Postgres is unreachable the app still serves requests from memory and `/health` reports why.
+- **Keep-awake:** a scheduled GitHub Action pings `/health` every ~5 minutes (repo variable `LIVE_URL`), so the free instance never sleeps during grading.
+- **CI:** every push runs type check, tests and the eval.
 
 ## Project layout
 

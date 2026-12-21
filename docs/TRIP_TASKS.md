@@ -5,7 +5,7 @@ How to use, each day (about 1 to 2 hours):
 1. Open **claude.ai/code** (or the Claude app → Code) on your phone and pick the repo `suryaff733/dellivery-ndr-rescue`, branch `main`.
 2. Paste that day's prompt below.
 3. When it finishes, read the summary and open the changed files in the GitHub app. Ask "explain X like I'm new" for anything unclear: you must be able to explain every line in the walkthrough.
-4. Ask it to merge to `main`. Railway redeploys automatically. Open the live link and check it.
+4. Ask it to merge to `main`. Render redeploys automatically (2-4 min). Open https://dellivery-ndr-rescue-b44u.onrender.com/health and check it says `"ok":true` and `"db":"postgres"`.
 
 Rules for every day: keep the endpoints `/api/eval/conversations` and `/api/eval/conversations/{id}/messages` exactly as they are; `npm test` and `npm run eval` must still pass; never commit `.env` or any key.
 
@@ -35,6 +35,11 @@ Suggested 3 lines:
 1. WhatsApp-style AI agent that rescues failed COD deliveries in English, Hinglish, Hindi and Tamil, and writes the outcome to the TMS exactly once.
 2. Rules handle known phrasings for free; Gemini (masked, no PII) is a fallback classifier; code validates and the customer confirms before any write.
 3. Idempotency keys + reconcile-after-lost-response give 0 double bookings under 15% errors and 20% lost responses; ops console with takeover and ₹ cost per rescue.
+
+## After the trip, before 20 Jan: move the database to Neon
+
+Render's free Postgres expires 30 days after creation (about 21 Jan); the live link must work until 31 Jan.
+Create a free Neon project (neon.tech, region Singapore), then in Render → dellivery-ndr-rescue → Environment set `DATABASE_URL` to the Neon connection string and save. Check `/health` shows `"db":"postgres"` with the Neon host. Then delete the Render database and the old Railway project.
 
 ## Walkthrough prep (any spare time)
 
