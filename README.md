@@ -3,6 +3,8 @@
 An AI agent that rescues failed cash-on-delivery shipments (NDRs) for Dellivery: it messages the customer in their own language (English, Hinglish, Hindi, Tamil), fixes the problem (new slot, corrected address, switch to prepaid, or return), and writes the outcome back to the TMS **exactly once**, even when the TMS fails or loses responses.
 
 > India AI Open 2026, Round 2, Forward Deployed Engineer · Build.
+>
+> **Live:** https://dellivery-ndr-rescue-production-0cc4c802.up.railway.app (health check: `/health`)
 
 ## How it works (short)
 
