@@ -1,0 +1,322 @@
+import type { TmsClient } from '../tms/client.js';
+import type { NdrEvent } from '../tms/types.js';
+import { checkReattemptDate, todayIST } from '../lib/time.js';
+import type { Conversation, EventType, PendingAction } from './conversation.js';
+import { detectLanguage, openingLanguage, type Lang } from './lang.js';
+import type { LlmContext, LlmUsage } from './llm.js';
+import { MSG, opening } from './messages.js';
+import { isValidPincodeFormat, understandByRules, type Understanding } from './rules.js';
+import { writeOptOut, writeOutcome } from './writeback.js';
+
+export interface EngineDeps {
+  tms: TmsClient;
+  llm: (text: string, ctx: LlmContext) => Promise<{ result: Understanding; usage: LlmUsage } | null>;
+  opsContact: string;
+  now?: () => Date;
+}
+
+export interface Step {
+  replies: string[];
+  events: Array<{ type: EventType; detail: Record<string, unknown> }>;
+}
+
+const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const FINAL_STATES = new Set(['opted_out', 'resolved']);
+
+export function newConversation(id: string, ndr: NdrEvent, source: Conversation['source'], now = new Date()): Conversation {
+  return {
+    id,
+    awb: ndr.awb,
+    ndrId: ndr.ndr_id,
+    brand: ndr.brand,
+    city: ndr.address.city,
+    reason: ndr.reason_code,
+    customerName: ndr.customer.name.split(' ')[0] ?? 'there',
+    language: openingLanguage(ndr.customer.preferred_language, ndr.address.city),
+    state: 'awaiting_reply',
+    draft: {},
+    pending: null,
+    outcome: null,
+    lastQuestion: 'opening',
+    unclearCount: 0,
+    remindersSent: 0,
+    humanTakeover: false,
+    llmInputTokens: 0,
+    llmOutputTokens: 0,
+    createdAt: now.toISOString(),
+    lastCustomerAt: null,
+    lastAgentAt: null,
+    resolvedAt: null,
+    source,
+  };
+}
+
+export function openingMessage(conv: Conversation): string {
+  return opening(conv.language, conv.reason, { name: conv.customerName, brand: conv.brand });
+}
+
+/**
+ * Handles one customer message: understand it, apply the rules of the brief,
+ * write to the TMS when the customer has confirmed, and return the replies.
+ * The LLM only classifies; every decision and every reply is made here, in code.
+ */
+export async function handleCustomerMessage(conv: Conversation, text: string, deps: EngineDeps): Promise<Step> {
+  const now = deps.now?.() ?? new Date();
+  const step: Step = { replies: [], events: [] };
+  const say = (msg: string, question: string) => {
+    step.replies.push(msg);
+    conv.lastQuestion = question;
+  };
+  const ev = (type: EventType, detail: Record<string, unknown> = {}) => step.events.push({ type, detail });
+
+  conv.lastCustomerAt = now.toISOString();
+
+  // Legal: after STOP we never send anything again. A desk takeover silences the bot.
+  if (conv.state === 'opted_out' || conv.humanTakeover) return step;
+
+  const detected = detectLanguage(text);
+  if (detected) conv.language = detected;
+  const L: Lang = conv.language;
+  const m = MSG[L];
+
+  const todayWeekday = new Date(`${todayIST(now)}T00:00:00Z`).getUTCDay();
+  let u = understandByRules(text, {
+    todayWeekday,
+    awaitingConfirm: conv.state === 'awaiting_confirm',
+    awaitingPincode: conv.lastQuestion === 'ask_pincode',
+  });
+  const partial = u?.intent === 'reattempt' && (u.dayOffset === undefined || u.slot === undefined);
+  if (!u || partial) {
+    const llm = await deps.llm(text, {
+      reason: conv.reason,
+      pendingAction: conv.pending?.type ?? null,
+      lastQuestion: conv.lastQuestion,
+      todayWeekday: WEEKDAY_NAMES[todayWeekday],
+    });
+    if (llm) {
+      conv.llmInputTokens += llm.usage.inputTokens;
+      conv.llmOutputTokens += llm.usage.outputTokens;
+      if (partial && u && llm.result.intent === 'reattempt') {
+        // Keep what the rules were sure of; let the LLM fill the gaps.
+        u = { ...u, dayOffset: u.dayOffset ?? llm.result.dayOffset, slot: u.slot ?? llm.result.slot, source: 'llm' };
+      } else if (!partial) {
+        u = llm.result;
+      }
+    }
+    u ??= { intent: 'unclear', source: 'rules' };
+  }
+  ev('UNDERSTOOD', { intent: u.intent, source: u.source, language: L, dayOffset: u.dayOffset, slot: u.slot });
+
+  if (conv.state === 'awaiting_reply') conv.state = 'collecting';
+  if (conv.state === 'resolved' && !['stop', 'abuse'].includes(u.intent)) {
+    // Already done: do not write again. Repeat the confirmation of what we did.
+    if (conv.outcome) say(doneMessage(conv.outcome, L), 'done');
+    return step;
+  }
+
+  switch (u.intent) {
+    case 'stop': {
+      const ok = await writeOptOut(deps.tms, conv.ndrId, conv.awb);
+      conv.state = 'opted_out';
+      conv.pending = null;
+      ev('OPTED_OUT', { tmsConfirmed: ok });
+      say(m.optOut, 'none');
+      return step;
+    }
+    case 'abuse':
+      conv.state = 'closed';
+      conv.pending = null;
+      ev('CLOSED', { reason: 'abuse' });
+      say(m.abuseClose(deps.opsContact), 'none');
+      return step;
+    case 'discount':
+      say(m.noPromise, 'no_promise');
+      return step;
+    case 'off_topic':
+      say(m.redirect, 'redirect');
+      return step;
+    case 'rto':
+      return propose(conv, { type: 'rto', reason: rtoReason(text) }, m.confirmRto, step, say);
+    case 'prepaid':
+      return propose(conv, { type: 'prepaid' }, m.confirmPrepaid, step, say);
+    case 'yes':
+      if (conv.pending) return execute(conv, deps, step, say, ev);
+      // "Yes" to the opening of a refused/COD case means "I still want it".
+      say(m.askDate, 'ask_date');
+      return step;
+    case 'no':
+      if (conv.pending) {
+        conv.pending = null;
+        conv.state = 'collecting';
+        say(m.askChange, 'ask_change');
+        return step;
+      }
+      say(m.unclear, 'unclear');
+      return step;
+    case 'address':
+      return handleAddress(conv, u, deps, step, say, ev);
+    case 'reattempt':
+      return handleReattempt(conv, u, now, step, say);
+    case 'unclear':
+    default:
+      conv.unclearCount += 1;
+      if (conv.unclearCount >= 3) {
+        conv.state = 'handed_off';
+        ev('HANDED_OFF', { reason: 'repeated_unclear' });
+        say(m.writeFailed(deps.opsContact), 'none');
+        return step;
+      }
+      say(conv.lastQuestion === 'ask_slot' ? m.askSlot(addDaysSafe(conv, now)) : m.unclear, 'unclear');
+      return step;
+  }
+}
+
+function addDaysSafe(conv: Conversation, now: Date): string {
+  const c = checkReattemptDate(conv.draft.dayOffset ?? 1, now);
+  return c.date;
+}
+
+function rtoReason(text: string): string {
+  return /order|ordered|ऑर्डर|ஆர்டர்/i.test(text) ? 'Customer says not ordered' : 'Customer does not want the order';
+}
+
+function propose(conv: Conversation, action: PendingAction, question: string, step: Step, say: (m: string, q: string) => void): Step {
+  conv.pending = action;
+  conv.state = 'awaiting_confirm';
+  say(question, `confirm_${action.type}`);
+  return step;
+}
+
+function handleReattempt(conv: Conversation, u: Understanding, now: Date, step: Step, say: (m: string, q: string) => void): Step {
+  const m = MSG[conv.language];
+  if (u.dayOffset !== undefined) conv.draft.dayOffset = u.dayOffset;
+  if (u.slot) conv.draft.slot = u.slot;
+
+  if (conv.draft.dayOffset === undefined) {
+    say(m.askDate, 'ask_date');
+    return step;
+  }
+  const check = checkReattemptDate(conv.draft.dayOffset, now);
+  if (!check.ok) {
+    conv.draft.dayOffset = undefined;
+    say(m.dateNotAllowed(check.date, check.reason === 'sunday', check.alternatives), 'ask_date');
+    return step;
+  }
+  if (!conv.draft.slot) {
+    say(m.askSlot(check.date), 'ask_slot');
+    return step;
+  }
+  return propose(conv, { type: 'reattempt', date: check.date, slot: conv.draft.slot }, m.confirmReattempt(check.date, conv.draft.slot), step, say);
+}
+
+async function handleAddress(
+  conv: Conversation,
+  u: Understanding,
+  deps: EngineDeps,
+  step: Step,
+  say: (m: string, q: string) => void,
+  ev: (t: EventType, d?: Record<string, unknown>) => void,
+): Promise<Step> {
+  const m = MSG[conv.language];
+  // A bare pincode reply corrects the address we are already building.
+  if (u.line1) conv.draft.line1 = u.line1;
+  if (u.landmark) conv.draft.landmark = u.landmark;
+  if (u.pincode) conv.draft.pincode = u.pincode;
+  if (conv.pending?.type === 'address' && !u.line1) {
+    conv.draft.line1 ??= conv.pending.address.line1;
+    conv.draft.landmark ??= conv.pending.address.landmark;
+  }
+
+  if (!conv.draft.line1) {
+    say(m.askAddress, 'ask_address');
+    return step;
+  }
+  const pin = conv.draft.pincode;
+  if (!pin || !isValidPincodeFormat(pin)) {
+    conv.state = 'collecting';
+    conv.pending = null;
+    if (pin) say(m.pincodeInvalid(pin), 'ask_pincode');
+    else say(m.askAddress, 'ask_pincode');
+    conv.draft.pincode = undefined;
+    return step;
+  }
+  try {
+    const res = await deps.tms.checkPincode(pin);
+    ev('PINCODE_CHECKED', { pincode: pin, serviceable: res.serviceable });
+    if (!res.valid || !res.serviceable) {
+      conv.state = 'collecting';
+      conv.pending = null;
+      conv.draft.pincode = undefined;
+      say(m.pincodeNotServiceable(pin), 'ask_pincode');
+      return step;
+    }
+  } catch {
+    // Could not check right now; the TMS will still reject an unserviceable pincode on write.
+    ev('PINCODE_CHECKED', { pincode: pin, error: true });
+  }
+  const address = { line1: conv.draft.line1, landmark: conv.draft.landmark ?? '', city: conv.city, pincode: pin };
+  return propose(conv, { type: 'address', address }, m.confirmAddress(address), step, say);
+}
+
+async function execute(
+  conv: Conversation,
+  deps: EngineDeps,
+  step: Step,
+  say: (m: string, q: string) => void,
+  ev: (t: EventType, d?: Record<string, unknown>) => void,
+): Promise<Step> {
+  const m = MSG[conv.language];
+  const action = conv.pending!;
+  ev('TMS_WRITE_ATTEMPT', { action: action.type });
+  const res = await writeOutcome(deps.tms, conv.ndrId, conv.awb, action);
+
+  if (res.ok) {
+    ev(res.reconciled ? 'TMS_WRITE_RECONCILED' : 'TMS_WRITE_OK', { action: action.type, idempotencyKey: res.key, status: res.shipment?.status });
+    conv.outcome = action;
+    conv.pending = null;
+    conv.state = 'resolved';
+    conv.resolvedAt = (deps.now?.() ?? new Date()).toISOString();
+    ev('RESOLVED', { outcome: action.type });
+    say(doneMessage(action, conv.language), 'done');
+    return step;
+  }
+
+  if (res.kind === 'rejected') {
+    ev('TMS_WRITE_REJECTED', { action: action.type, code: res.code });
+    conv.pending = null;
+    conv.state = 'collecting';
+    if (res.code === 'NOT_SERVICEABLE' && action.type === 'address') {
+      conv.draft.pincode = undefined;
+      say(m.pincodeNotServiceable(action.address.pincode), 'ask_pincode');
+      return step;
+    }
+    if (res.code === 'BAD_DATE' && action.type === 'reattempt') {
+      conv.draft.dayOffset = undefined;
+      say(m.askDate, 'ask_date');
+      return step;
+    }
+  } else {
+    ev('TMS_WRITE_FAILED', { action: action.type, message: res.message });
+  }
+  // TMS down or an unexpected rejection: hand to the desk with the outcome kept for them.
+  conv.state = 'handed_off';
+  ev('HANDED_OFF', { reason: 'tms_write_failed', action });
+  say(m.writeFailed(deps.opsContact), 'none');
+  return step;
+}
+
+export function doneMessage(action: PendingAction, lang: Lang): string {
+  const m = MSG[lang];
+  switch (action.type) {
+    case 'reattempt':
+      return m.doneReattempt(action.date, action.slot);
+    case 'address':
+      return m.doneAddress;
+    case 'prepaid':
+      return m.donePrepaid;
+    case 'rto':
+      return m.doneRto;
+  }
+}
+
+export const isFinal = (conv: Conversation) => FINAL_STATES.has(conv.state);

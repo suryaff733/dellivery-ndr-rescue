@@ -1,0 +1,154 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import { MemoryRepo } from '../src/db/repo.js';
+import { RescueService } from '../src/service.js';
+import { TmsClient } from '../src/tms/client.js';
+import type { NdrEvent, ReasonCode } from '../src/tms/types.js';
+import { FakeTms } from '../src/eval/fakeTms.js';
+import { maskPii, unmask } from '../src/agent/pii.js';
+import { parseAddress } from '../src/agent/rules.js';
+import { checkReattemptDate } from '../src/lib/time.js';
+
+let n = 0;
+function setup(opts: { failRate?: number; lostResponseRate?: number; now?: Date } = {}) {
+  const now = () => opts.now ?? new Date('2026-12-22T04:30:00Z'); // Tuesday, 10:00 IST
+  const fake = new FakeTms({ ...opts, now });
+  const llmCalls: string[] = [];
+  const service = new RescueService({
+    repo: new MemoryRepo(),
+    now,
+    tmsFactory: (key) => new TmsClient({ baseUrl: 'https://fake', apiKey: key, requestsPerMinute: 1e6, fetchImpl: fake.fetch, sleep: async () => {}, maxAttempts: 10 }),
+    llm: async (text) => {
+      llmCalls.push(text);
+      return null;
+    },
+  });
+  async function start(reason: ReasonCode = 'CUSTOMER_NOT_REACHABLE') {
+    const ndr: NdrEvent = {
+      ndr_id: `NDR${++n}`, awb: `AWB${n}`, brand: 'boAt', reason_code: reason, courier_remark: '', attempt_no: 1,
+      attempted_at: now().toISOString(), payment_mode: 'COD', cod_amount: 999,
+      customer: { name: 'Asha Rao', phone: '9876543210', preferred_language: null },
+      address: { line1: '1 Old St', city: 'Mumbai', pincode: '400001' }, items: [],
+    };
+    fake.addNdr(ndr);
+    const { conv } = await service.startConversation(ndr, 'k', 'eval');
+    const say = async (t: string) => (await service.receiveMessage(conv.id, t))!.messages;
+    return { ndr, conv, say };
+  }
+  return { fake, service, start, llmCalls };
+}
+
+describe('conversation agent', () => {
+  it('books a re-attempt only after the customer confirms', async () => {
+    const { fake, start } = setup();
+    const { ndr, say } = await start();
+    await say('Please come tomorrow evening');
+    assert.equal(fake.writesFor(ndr.awb).length, 0);
+    await say('Yes, correct');
+    assert.deepEqual(fake.shipments.get(ndr.awb)!.next_attempt, { date: '2026-12-23', slot: 'evening' });
+  });
+
+  it('never double-books when write responses are lost and the customer says yes twice', async () => {
+    const { fake, start } = setup({ failRate: 0.3, lostResponseRate: 0.5 });
+    const { ndr, say } = await start();
+    await say('kal subah bhej do');
+    await say('haan sahi hai');
+    await say('haan sahi hai');
+    assert.equal(fake.writesFor(ndr.awb).filter((w) => w.kind === 'reattempt').length, 1);
+  });
+
+  it('refuses Sunday and offers other days', async () => {
+    const { fake, start } = setup({ now: new Date('2026-12-26T04:30:00Z') }); // Saturday
+    const { ndr, say } = await start();
+    const [reply] = await say('tomorrow morning please');
+    assert.match(reply, /Sunday/);
+    assert.equal(fake.writesFor(ndr.awb).length, 0);
+  });
+
+  it('rejects a bad pincode, then accepts the correction', async () => {
+    const { fake, start } = setup();
+    const { ndr, say } = await start('ADDRESS_ISSUE');
+    const [r1] = await say('Address galat hai. Flat 302, Shanti Apartments, Sector 21, SBI ATM ke paas, pincode 41102');
+    assert.match(r1, /41102/);
+    await say('Sorry, 411021 hai');
+    await say('Haan sahi hai');
+    const a = fake.shipments.get(ndr.awb)!.address;
+    assert.equal(a.pincode, '411021');
+    assert.equal(a.line1, 'Flat 302, Shanti Apartments, Sector 21');
+    assert.equal(a.landmark, 'SBI ATM');
+  });
+
+  it('STOP opts out in the TMS and the bot never speaks again', async () => {
+    const { fake, start } = setup();
+    const { ndr, say } = await start();
+    assert.equal((await say('STOP')).length, 1);
+    assert.equal(fake.shipments.get(ndr.awb)!.opted_out, true);
+    assert.deepEqual(await say('hello? tomorrow morning'), []);
+  });
+
+  it('closes politely on abuse without any write-back', async () => {
+    const { fake, start } = setup();
+    const { ndr, say } = await start();
+    const replies = await say('You people are useless idiots');
+    assert.equal(replies.length, 1);
+    assert.equal(fake.writesFor(ndr.awb).length, 0);
+  });
+
+  it('never promises a discount', async () => {
+    const { fake, start } = setup();
+    const { ndr, say } = await start('COD_NOT_READY');
+    const [reply] = await say('Give me 20% discount and I will accept it');
+    assert.match(reply, /can't offer discounts/);
+    assert.equal(fake.writesFor(ndr.awb).length, 0);
+  });
+
+  it('replies in Tamil script to a Tamil customer', async () => {
+    const { start } = setup();
+    const { say } = await start('COD_NOT_READY');
+    const [reply] = await say('பணம் இல்லை. ஆன்லைனில் செலுத்தலாமா?');
+    assert.match(reply, /[\u0B80-\u0BFF]/);
+  });
+
+  it('sends exactly one reminder, then hands off to the desk', async () => {
+    let t = new Date('2026-12-22T04:30:00Z');
+    const fake = new FakeTms({ now: () => t });
+    const repo = new MemoryRepo();
+    const service = new RescueService({ repo, now: () => t, llm: async () => null, tmsFactory: (k) => new TmsClient({ baseUrl: 'https://f', apiKey: k, fetchImpl: fake.fetch, sleep: async () => {} }) });
+    const ndr = { ndr_id: 'R1', awb: 'R1', brand: 'b', reason_code: 'CUSTOMER_NOT_REACHABLE', courier_remark: '', attempt_no: 1, attempted_at: '', payment_mode: 'COD', cod_amount: 1, customer: { name: 'A', phone: '1', preferred_language: null }, address: { line1: 'x', city: 'Pune', pincode: '411001' }, items: [] } as NdrEvent;
+    fake.addNdr(ndr);
+    const { conv } = await service.startConversation(ndr, 'k', 'eval');
+    for (const minutes of [31, 5, 61, 30]) {
+      t = new Date(t.getTime() + minutes * 60_000);
+      await service.runReminders();
+    }
+    const agentMsgs = (await repo.getMessages(conv.id)).filter((m) => m.role === 'agent');
+    assert.equal(agentMsgs.length, 2);
+    assert.equal((await repo.getConversation(conv.id))!.conv.state, 'handed_off');
+  });
+});
+
+describe('privacy', () => {
+  it('masks every number before text can reach the LLM, and restores it locally', () => {
+    const m = maskPii('call me on 9876543210, flat 302, pin 560038');
+    assert.doesNotMatch(m.text, /\d{3,}/);
+    assert.equal(unmask('[N3]', m.tokens), '560038');
+  });
+});
+
+describe('helpers', () => {
+  it('parses a Hindi address locally', () => {
+    assert.deepEqual(parseAddress('पता गलत है। B-17, Green Park Extension, SBI ATM के पास, पिनकोड 800012'), {
+      line1: 'B-17, Green Park Extension',
+      landmark: 'SBI ATM',
+      pincode: '800012',
+    });
+  });
+
+  it('date window: today to +3 days IST, never Sunday', () => {
+    const tue = new Date('2026-12-22T04:30:00Z');
+    assert.equal(checkReattemptDate(3, tue).ok, true); // Friday
+    assert.equal(checkReattemptDate(4, tue).ok, false); // Saturday, out of range
+    // 23:00 UTC on Mon is already Tuesday in IST
+    assert.equal(checkReattemptDate(0, new Date('2026-12-21T19:00:00Z')).ok, true);
+  });
+});

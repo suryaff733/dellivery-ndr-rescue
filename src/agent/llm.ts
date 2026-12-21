@@ -1,0 +1,143 @@
+import { config } from '../config.js';
+import { maskPii, unmask } from './pii.js';
+import type { Intent, Understanding } from './rules.js';
+import type { ReasonCode, Slot } from '../tms/types.js';
+
+export interface LlmUsage {
+  inputTokens: number;
+  outputTokens: number;
+}
+
+export interface LlmContext {
+  reason: ReasonCode;
+  pendingAction: string | null; // what we last asked the customer to confirm, if anything
+  lastQuestion: string; // a label like 'ask_slot', never the message text (it can contain PII)
+  todayWeekday: string; // e.g. "Tuesday"
+}
+
+const INTENTS: Intent[] = ['stop', 'abuse', 'discount', 'off_topic', 'rto', 'prepaid', 'address', 'reattempt', 'yes', 'no', 'unclear'];
+
+const SYSTEM = `You classify ONE customer chat message for an Indian courier's failed-delivery desk.
+The customer may write English, Hinglish (Hindi in Roman script), Hindi (Devanagari) or Tamil.
+Numbers are masked as [N1], [N2]...; copy placeholders exactly, never invent digits.
+
+Return JSON only. Intents:
+- stop: asks to stop messages / unsubscribe / opt out
+- abuse: insults, swearing, angry abuse
+- discount: asks for discount, refund, cashback, free delivery, any price change
+- off_topic: unrelated to the delivery (cricket, shopping advice, jokes...)
+- rto: did not order it, does not want it, wants it returned or cancelled
+- prepaid: wants to pay online / UPI / card instead of cash
+- address: gives a new or corrected address or pincode
+- reattempt: gives a day and/or time for delivery
+- yes: agrees / confirms what the agent asked
+- no: disagrees / says it is wrong
+- unclear: anything else
+Fields: day_offset = days from today (0 today, 1 tomorrow, 2 day after tomorrow); for a weekday name compute it from today's weekday.
+slot: morning (before 12), afternoon (12-4), evening (after 4). For address: line1 = house/flat, street, area (no landmark, no pincode); landmark = the "near X" place without the word near; pincode = the placeholder holding the pincode.`;
+
+const SCHEMA = {
+  type: 'OBJECT',
+  properties: {
+    intent: { type: 'STRING', enum: INTENTS },
+    day_offset: { type: 'INTEGER', nullable: true },
+    slot: { type: 'STRING', enum: ['morning', 'afternoon', 'evening'], nullable: true },
+    line1: { type: 'STRING', nullable: true },
+    landmark: { type: 'STRING', nullable: true },
+    pincode: { type: 'STRING', nullable: true },
+  },
+  required: ['intent'],
+};
+
+/**
+ * Asks Gemini to understand a message the rules could not. Only masked text and
+ * non-personal context are sent. Returns null if the LLM is unavailable,
+ * so the caller can fall back to "unclear" instead of failing the conversation.
+ */
+export async function understandByLlm(
+  text: string,
+  ctx: LlmContext,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ result: Understanding; usage: LlmUsage } | null> {
+  if (!config.geminiApiKey) return null;
+  const masked = maskPii(text);
+
+  const prompt = `Failed-delivery reason: ${ctx.reason}
+Agent is waiting for confirmation of: ${ctx.pendingAction ?? 'nothing'}
+Agent last asked: ${ctx.lastQuestion}
+Today is ${ctx.todayWeekday}.
+Customer message: "${masked.text}"`;
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${config.geminiModel}:generateContent`;
+  // One retry: Gemini sometimes answers 503 "high demand".
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    const out = await callOnce(url, prompt, masked.tokens, fetchImpl);
+    if (out !== 'retry') return out;
+    await new Promise((r) => setTimeout(r, 400));
+  }
+  return null;
+}
+
+async function callOnce(
+  url: string,
+  prompt: string,
+  tokens: Record<string, string>,
+  fetchImpl: typeof fetch,
+): Promise<{ result: Understanding; usage: LlmUsage } | null | 'retry'> {
+  try {
+    const res = await fetchImpl(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': config.geminiApiKey },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM }] },
+        contents: [{ role: 'user', parts: [{ text: prompt }] }],
+        generationConfig: {
+          temperature: 0,
+          responseMimeType: 'application/json',
+          responseSchema: SCHEMA,
+          thinkingConfig: { thinkingLevel: 'minimal' },
+        },
+      }),
+      signal: AbortSignal.timeout(12_000),
+    });
+    if (res.status === 429 || res.status >= 500) return 'retry';
+    if (!res.ok) return null;
+    const body = (await res.json()) as {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };
+    };
+    const raw = body.candidates?.[0]?.content?.parts?.[0]?.text;
+    if (!raw) return null;
+    const out = JSON.parse(raw) as {
+      intent: Intent;
+      day_offset?: number | null;
+      slot?: Slot | null;
+      line1?: string | null;
+      landmark?: string | null;
+      pincode?: string | null;
+    };
+    const intent = INTENTS.includes(out.intent) ? out.intent : 'unclear';
+    return {
+      result: {
+        intent,
+        source: 'llm',
+        dayOffset: typeof out.day_offset === 'number' ? out.day_offset : undefined,
+        slot: out.slot ?? undefined,
+        line1: unmask(out.line1, tokens),
+        landmark: unmask(out.landmark, tokens),
+        pincode: unmask(out.pincode, tokens)?.replace(/\D/g, '') || undefined,
+      },
+      usage: {
+        inputTokens: body.usageMetadata?.promptTokenCount ?? 0,
+        outputTokens: body.usageMetadata?.candidatesTokenCount ?? 0,
+      },
+    };
+  } catch {
+    return 'retry';
+  }
+}
+
+export function costInr(usage: LlmUsage): number {
+  const usd = (usage.inputTokens * config.llmInputUsdPerM + usage.outputTokens * config.llmOutputUsdPerM) / 1_000_000;
+  return usd * config.usdToInr;
+}
