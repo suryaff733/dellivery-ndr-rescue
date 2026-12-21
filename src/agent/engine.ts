@@ -141,6 +141,11 @@ export async function handleCustomerMessage(conv: Conversation, text: string, de
       return propose(conv, { type: 'prepaid' }, m.confirmPrepaid, step, say);
     case 'yes':
       if (conv.pending) return execute(conv, deps, step, say, ev);
+      // We are waiting for an address or pincode: "yes" doesn't answer that, so ask again.
+      if (conv.lastQuestion === 'ask_pincode' || conv.lastQuestion === 'ask_address') {
+        say(m.askAddress, conv.lastQuestion);
+        return step;
+      }
       // "Yes" to the opening of a refused/COD case means "I still want it".
       say(m.askDate, 'ask_date');
       return step;

@@ -78,6 +78,14 @@ describe('conversation agent', () => {
     assert.equal(a.landmark, 'SBI ATM');
   });
 
+  it('after a rejected pincode, a plain "yes" asks for the pincode again', async () => {
+    const { start } = setup();
+    const { say } = await start('ADDRESS_ISSUE');
+    await say('The address is wrong. It is 12, Anna Salai, near Murugan Temple, pincode 990001');
+    const [reply] = await say('yes');
+    assert.match(reply, /pincode/);
+  });
+
   it('STOP opts out in the TMS and the bot never speaks again', async () => {
     const { fake, start } = setup();
     const { ndr, say } = await start();
