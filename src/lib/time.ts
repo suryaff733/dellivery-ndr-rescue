@@ -1,0 +1,39 @@
+// All delivery dates are in IST (UTC+5:30), whatever timezone the server runs in.
+const IST_OFFSET_MS = 330 * 60 * 1000;
+
+/** Today's date in IST as YYYY-MM-DD. */
+export function todayIST(now: Date = new Date()): string {
+  return new Date(now.getTime() + IST_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+export function addDays(isoDate: string, days: number): string {
+  const d = new Date(`${isoDate}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+export function isSunday(isoDate: string): boolean {
+  return new Date(`${isoDate}T00:00:00Z`).getUTCDay() === 0;
+}
+
+/** Re-attempt window from the brief: today to 3 days ahead (IST), never a Sunday. */
+export function allowedReattemptDates(now: Date = new Date()): string[] {
+  const today = todayIST(now);
+  return [0, 1, 2, 3].map((n) => addDays(today, n)).filter((d) => !isSunday(d));
+}
+
+export type DateCheck =
+  | { ok: true; date: string }
+  | { ok: false; reason: 'sunday' | 'out_of_range'; date: string; alternatives: string[] };
+
+export function checkReattemptDate(dayOffset: number, now: Date = new Date()): DateCheck {
+  const date = addDays(todayIST(now), dayOffset);
+  const allowed = allowedReattemptDates(now);
+  if (allowed.includes(date)) return { ok: true, date };
+  return {
+    ok: false,
+    reason: isSunday(date) ? 'sunday' : 'out_of_range',
+    date,
+    alternatives: allowed.filter((d) => d > todayIST(now)).slice(0, 2),
+  };
+}
