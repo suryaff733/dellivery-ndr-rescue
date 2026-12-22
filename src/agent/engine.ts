@@ -6,6 +6,7 @@ import { detectLanguage, openingLanguage, type Lang } from './lang.js';
 import type { LlmContext, LlmUsage } from './llm.js';
 import { applyTone, MSG, openingFor } from './messages.js';
 import { brandConfig, brandLanguage, type ActionType, type BrandConfig } from './brands.js';
+import { asciiDigits } from './pii.js';
 import { isValidPincodeFormat, startsWithYes, understandByRules, type Understanding } from './rules.js';
 import { writeOptOut, writeOutcome } from './writeback.js';
 
@@ -64,7 +65,8 @@ export function openingMessage(conv: Conversation, brand = brandConfig): string 
  * write to the TMS when the customer has confirmed, and return the replies.
  * The LLM only classifies; every decision and every reply is made here, in code.
  */
-export async function handleCustomerMessage(conv: Conversation, text: string, deps: EngineDeps): Promise<Step> {
+export async function handleCustomerMessage(conv: Conversation, rawText: string, deps: EngineDeps): Promise<Step> {
+  const text = asciiDigits(rawText);
   const now = deps.now?.() ?? new Date();
   const step: Step = { replies: [], events: [] };
   const cfg = (deps.brand ?? brandConfig)(conv.brand);

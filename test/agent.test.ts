@@ -141,6 +141,18 @@ describe('privacy', () => {
     assert.doesNotMatch(m.text, /\d{3,}/);
     assert.equal(unmask('[N3]', m.tokens), '560038');
   });
+  it('masks numbers typed in Hindi or Tamil digits', () => {
+    for (const t of ['मेरा नंबर ९८७६५४३२१०', 'எண் ௯௮௭௬௫௪௩௨௧௦']) {
+      const m = maskPii(t);
+      assert.doesNotMatch(m.text, /\p{Nd}{2,}/u);
+      assert.equal(unmask('[N1]', m.tokens), '9876543210');
+    }
+  });
+  it('understands times in Hindi digits', async () => {
+    const { start } = setup();
+    const { say } = await start();
+    assert.match((await say('कल ११ बजे'))[0], /23/);
+  });
 });
 
 describe('helpers', () => {

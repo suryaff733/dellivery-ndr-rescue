@@ -20,7 +20,9 @@ TMS NDR feed ──poll──▶ conversation engine ──▶ customer chat (Wh
 
 - **The LLM only understands; code decides and acts.** Known phrasings are handled by local rules (free, instant, private). Anything else goes to Gemini, which returns structured fields only. Customer-facing text always comes from reviewed templates, so the bot cannot promise refunds or discounts.
 - **Exactly-once write-back.** Every write carries a stable `Idempotency-Key` (NDR + action + payload). Retries reuse it. If retries run out, we re-read the shipment to see whether the write landed (the "lost response" case).
-- **PII never reaches the LLM.** All digits and e-mails are masked before any LLM call; the customer's name and stored address are never sent. Addresses are parsed locally.
+- **Personal data is kept from the LLM.** Every number (phone, house, pincode, in any of the scripts) and e-mail is masked before a Gemini call, and the customer's name, phone and address on file are never sent. Most messages never leave our server. If the rules can't read a message, its other words are sent, which can include a street name the customer typed.
+
+Design, data model, state machine and trade-offs: **[ARCHITECTURE.md](ARCHITECTURE.md)**.
 
 ## Feature status
 
@@ -28,7 +30,7 @@ TMS NDR feed ──poll──▶ conversation engine ──▶ customer chat (Wh
 |---|---|---|
 | M1 | Discovery note ([docs/discovery.md](docs/discovery.md)) | ✅ |
 | M2 | TMS client: retries + backoff, rate limit, pagination, idempotent writes | ✅ tested |
-| M3 | Conversation agent: per-reason flow, language match, confirm-back, one reminder, polite close | ✅ |
+| M3 | Conversation agent (4 languages): per-reason flow, language match, confirm-back, one reminder, polite close | ✅ |
 | M4 | Write-back + per-shipment timeline | ✅ timeline shown in the console |
 | M5 | Ops console: list, filters, conversation view, takeover, metrics | ✅ [web/console.html](web/console.html) on `/api/ops/*` |
 | M6 | Safety: PII masking, no promises, STOP opt-out | ✅ |
@@ -60,6 +62,12 @@ Run them with `npm run eval -- data/blind_style.jsonl --verbose`, adding `--llm`
 
 [config/brands.json](config/brands.json) sets each brand's tone (friendly or formal), the actions the agent may take by itself, and the reply languages. An action a brand has not allowed goes to the desk with no write to the TMS. STOP works for every brand. The file is checked at start, so a typo stops the deploy. The client has not told us any brand's rules yet, so every brand allows everything and the tones are examples.
 
+## Ops console
+
+[/console](https://dellivery-ndr-rescue-lemon.vercel.app/console) shows every chat with its timeline, filters, takeover and metrics. The login is not in this public repo; it is shared with the judges in the submission notes. Locally, set `OPS_USER`, `OPS_PASSWORD` and `OPS_SECRET` in `.env`.
+
+Most chats there are sandbox NDRs opened by the poller, with no real customer behind them, so the reply and rescue rates are low. The list opens on chats where someone replied.
+
 ## Required test hooks
 
 Enabled when `EVAL_HOOKS_ENABLED=true`.
@@ -78,33 +86,51 @@ A poller (`src/intake.ts`) reads every page of the open NDR feed and opens one c
 ## Run locally
 
 ```bash
-cp .env.example .env     # fill in DATABASE_URL, GEMINI_API_KEY, TMS_API_KEY
-npm install
+cp .env.example .env     # fill in TMS_API_KEY; the rest is optional (see below)
+npm install              # Node 22 or newer
 npm run dev              # http://localhost:3000
-npm test                 # unit tests
+npm test                 # unit tests, no network or keys needed
 npm run eval             # eval harness (add -- --llm to use Gemini for unknown phrasings)
 ```
+
+| Setting | If you leave it out |
+|---|---|
+| `DATABASE_URL` | Chats are kept in memory and lost on restart; the poller stays off |
+| `GEMINI_API_KEY` | Rules only; the agent asks again when it doesn't understand |
+| `OPS_USER`, `OPS_PASSWORD`, `OPS_SECRET` | Console login is refused |
+| `POLLER_ENABLED=true` | NDRs are not picked up on their own |
+
+To use the web pages against a local API, serve `web/` on any localhost port and open `/?api=http://localhost:3000` or `/console.html?api=http://localhost:3000`.
 
 Create a TMS sandbox key with `POST https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/tenants {"name": "..."}`.
 
 ## Deployment
 
-- **Frontend:** static page in [web/](web/) on Vercel (project root `web/`, no build step). Every push to `main` redeploys it. It talks to the API's `/api/demo/*` routes, which use the server's own sandbox key, so no key is ever in the browser.
+- **Frontend:** static page in [web/](web/) on Vercel (project root `web/`, no build step). Every push to `main` redeploys it. The demo page uses the API's `/api/demo/*` routes and the console uses `/api/ops/*`. The TMS key stays on the server.
 - **App:** Render web service (free), defined in [render.yaml](render.yaml). Every push to `main` redeploys automatically.
 - **Database:** Postgres. `DATABASE_URL` may be Render's internal address; the app switches to the external TLS host itself (see `src/db/url.ts`). If Postgres is unreachable the app still serves requests from memory and `/health` reports why.
-- **Keep-awake:** a scheduled GitHub Action pings `/health` every ~5 minutes (repo variable `LIVE_URL`), so the free instance never sleeps during grading.
-- **CI:** every push runs type check, tests and the eval.
+- **Keep-awake:** Render's free plan sleeps after 15 minutes without visitors, and the first request then waits for it to start. A scheduled GitHub Action pings `/health` (repo variable `LIVE_URL`), but GitHub runs it far less often than the 5 minutes it asks for, so it does not prevent every sleep.
+- **CI:** every push runs type check, tests and the eval, and fails if the score drops.
 
 ## Project layout
 
 ```
 src/tms/        TMS client, rate limiter, types
-src/agent/      engine (state machine), rules, LLM, PII masking, templates, write-back
+src/agent/      engine (state machine), rules, LLM, PII masking, templates, brands, write-back
+src/service.ts  one chat at a time: load, run the engine, save; reminders, takeover
+src/intake.ts   NDR poller and TMS webhook
+src/ops.ts      console API: login, list, takeover, metrics
+src/demo.ts     public demo API
 src/db/         Postgres + in-memory storage
 src/eval/       fake TMS + eval harness
-docs/           discovery note
+web/            demo page and ops console (plain HTML and JS)
+config/         per-brand settings
+data/           test conversations
+test/           unit tests
+docs/           discovery note, day plan
 ```
 
 ## AI usage log
 
-Built with Claude Code (Anthropic) as a pair programmer. I specified the design, reviewed every file, and can explain each part. Gemini (`gemini-3.5-flash-lite`) is used at runtime only as a fallback classifier.
+- **Building:** Claude Code (Anthropic) wrote most of the code, tests, documents and the two extra test sets, working from my instructions. I chose the stack and hosting, set up the accounts, and checked the live console.
+- **Running:** Gemini (`gemini-3.5-flash-lite`, backup `gemini-3.1-flash-lite`) classifies messages the rules can't read. It never writes to customers.

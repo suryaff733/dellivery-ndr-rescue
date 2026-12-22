@@ -28,7 +28,7 @@ Done early, on 22 Dec (`config/brands.json`, `data/hidden_style.jsonl`, `data/bl
 
 ## Sat 26 Dec: docs
 
-> Write ARCHITECTURE.md: a Mermaid diagram of the flow (TMS → poller/webhook → engine → chat → write-back → console), the data model (conversations, messages, events), the conversation state machine, and trade-offs (rules + LLM fallback vs LLM-only; templates vs generated replies; polling vs webhook; idempotency key design; why we re-read the shipment after a lost response; single instance + in-process lock; what we'd change for production). Finish README: setup, .env.example, test logins for the console, feature status, eval numbers, AI usage log. Check there are no secrets in git history (`git log -p | grep -i key`). Commit.
+Done early, on 22 Dec (`ARCHITECTURE.md`, README). Go straight to the final check.
 
 ## Sun 27 Dec: final check + submit (by afternoon)
 
