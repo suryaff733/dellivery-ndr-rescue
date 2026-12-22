@@ -46,7 +46,7 @@ Against a fake TMS that fails 15% of requests and **loses 20% of write responses
 |---|---|---|---|---|
 | 300 samples from the pack | (rules written on these) | | 300/300 | |
 | [hidden_style](data/hidden_style.jsonl): 60 harder chats | 14/60 | 22/60 * | 60/60 | 60/60 |
-| [blind_style](data/blind_style.jsonl): 40 chats written after the rules were fixed | 21/40 | **38/40 (95%)** | 22/40 | 40/40 |
+| [blind_style](data/blind_style.jsonl): 40 chats written after the rules were fixed | 21/40 | **38/40 (95%)** | 22/40 | 39/40 |
 
 **The number to trust is 38/40**: the first run on chats the agent had never been adjusted for. The other scores were measured on chats we had already looked at. Both extra sets were written with an AI assistant, not taken from real customers.
 
@@ -67,6 +67,13 @@ Run them with `npm run eval -- data/blind_style.jsonl --verbose`, adding `--llm`
 [/console](https://dellivery-ndr-rescue-lemon.vercel.app/console) shows every chat with its timeline, filters, takeover and metrics. For the hackathon the login is `admin` / `admin`, also shown on the login page, because the shipments there are sandbox data. A real deployment needs its own `OPS_PASSWORD`. Locally, set `OPS_USER`, `OPS_PASSWORD` and `OPS_SECRET` in `.env`.
 
 Most chats there are sandbox NDRs opened by the poller, with no real customer behind them, so the reply and rescue rates are low. The list opens on chats where someone replied.
+
+## Private data
+
+- **Secrets are removed before anything else happens.** Card numbers, CVV, OTP, PIN, passwords, Aadhaar, PAN and bank account numbers are cut out before a message is read, saved or sent to Gemini, and the customer is asked not to share them. This is pattern matching, so an unusual format can slip through.
+- **The console hides phone numbers, e-mails, UPI ids and street addresses**, because its hackathon login is public. The TMS still gets the full address. Set `OPS_SHOW_PRIVATE=true` only with a private login.
+- **Errors and `/health` give no internal details**, and API replies are not cached.
+- **Not done yet:** addresses and each chat's TMS key are stored unencrypted in the database, and old chats are not deleted automatically. A real rollout needs both.
 
 ## Required test hooks
 

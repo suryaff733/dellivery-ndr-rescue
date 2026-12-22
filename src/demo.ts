@@ -60,7 +60,7 @@ export function registerDemoRoutes(app: FastifyInstance, service: RescueService)
     if (!(await sandboxConv(req.params.id))) return reply.code(404).send({ error: 'conversation not found' });
     const res = await service.receiveMessage(req.params.id, text);
     if (!res) return reply.code(404).send({ error: 'conversation not found' });
-    return { messages: res.messages.map((t) => ({ text: t })), state: res.conv.state };
+    return { messages: res.messages.map((t) => ({ text: t })), state: res.conv.state, ...(res.saved !== text && { saved: res.saved }) };
   });
 
   /** The chat so far. The page polls this to show messages from the desk; it reads only our database, not the TMS. */
@@ -94,7 +94,7 @@ export function registerDemoRoutes(app: FastifyInstance, service: RescueService)
       reason: conv.reason,
       language: conv.language,
       state: conv.state,
-      outcome: conv.outcome,
+      outcome: conv.outcome ? { type: conv.outcome.type } : null,
       llm_tokens: conv.llmInputTokens + conv.llmOutputTokens,
       shipment,
     };

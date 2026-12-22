@@ -22,6 +22,18 @@ export function allowedReattemptDates(now: Date = new Date()): string[] {
   return [0, 1, 2, 3].map((n) => addDays(today, n)).filter((d) => !isSunday(d));
 }
 
+const SLOT_ENDS = { morning: 12, afternoon: 16, evening: 20 };
+
+/** True when today's slot is already over (IST). */
+export function slotIsOver(date: string, slot: keyof typeof SLOT_ENDS, now: Date = new Date()): boolean {
+  return date === todayIST(now) && new Date(now.getTime() + IST_OFFSET_MS).getUTCHours() >= SLOT_ENDS[slot];
+}
+
+/** The next two days we can come, after today. */
+export function nextDates(now: Date = new Date()): string[] {
+  return allowedReattemptDates(now).filter((d) => d > todayIST(now)).slice(0, 2);
+}
+
 export type DateCheck =
   | { ok: true; date: string }
   | { ok: false; reason: 'sunday' | 'out_of_range'; date: string; alternatives: string[] };

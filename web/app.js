@@ -176,6 +176,10 @@
     try {
       const r = await atLeast(700, api(`/api/demo/conversations/${convId}/messages`, { method: 'POST', body: JSON.stringify({ text: t }) }));
       typing(false);
+      if (r.saved) { // a card number or OTP was removed: show the chat as it was saved
+        const mine = [...chat.querySelectorAll('.msg.customer')].pop();
+        mine.textContent = r.saved; shown[shown.length - 1] = keyOf('customer', r.saved);
+      }
       if (!r.messages.length) bubble('system', 'No reply: the bot stays silent here (opted out or handed to a person).');
       await say(r.messages);
     } catch (e) {

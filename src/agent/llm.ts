@@ -31,7 +31,7 @@ Return JSON only. Intents:
 - prepaid: wants to pay online / UPI / card instead of cash, or asks if they can pay some way other than cash
 - address: gives a new or corrected address or pincode
 - reattempt: gives a day and/or time for delivery
-- question: asks about their order, the delivery, the courier, or who/what is chatting with them, without giving a day, address or decision. Set topic: greeting, thanks, identity (who are you), safe (is this genuine), order (which order, which product), amount (how much to pay), fee (extra or return charges), how_to_pay, where (where is it, status), why (why it failed), when (when can you come, which times), my_address (which address you have), call (wants a call, a phone number or a human), other (any other delivery question, such as damage, ID proof, change for cash or being away from home)
+- question: asks about their order, the delivery, the courier, or who/what is chatting with them, without giving a day, address or decision. Set topic: greeting, thanks, identity (who are you), safe (is this genuine), order (which order, which product), amount (how much to pay), fee (extra or return charges), how_to_pay, where (where is it, status), why (why it failed), when (when can you come, which times), my_address (which address you have), call (wants a call, a phone number or a human), team (already received it, already paid, damaged product, complaint about the service, wants to collect it from the hub), other (any other delivery question, such as ID proof, change for cash or being away from home)
 - yes: agrees / confirms what the agent asked
 - no: disagrees / says it is wrong
 - unclear: anything else
@@ -124,7 +124,7 @@ async function callOnce(
       result: {
         intent,
         source: 'llm',
-        topic: intent === 'question' ? (out.topic && TOPICS.includes(out.topic) ? out.topic : 'other') : undefined,
+        topic: intent === 'question' ? (out.topic && (TOPICS as readonly string[]).includes(out.topic) ? out.topic : 'other') : undefined,
         dayOffset: typeof out.day_offset === 'number' ? out.day_offset : undefined,
         slot: out.slot ?? undefined,
         line1: unmask(out.line1, tokens),

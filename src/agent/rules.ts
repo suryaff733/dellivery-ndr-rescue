@@ -197,6 +197,8 @@ export function parseAddress(text: string): { line1?: string; landmark?: string;
   let landmark: string | undefined;
   for (const raw of parts) {
     if (/^(?:pin\s*code|pincode|pin|पिनकोड|பின்கோடு)?\s*[:\-]?\s*\d{5,7}$/i.test(raw) || raw === pincode) continue;
+    // The TMS has no field for a second phone number, and an address is no place for it.
+    if (/^\D{0,24}(?:\+?91[ -]?|0)?[6-9]\d{4}[ -]?\d{5}\D{0,3}$/.test(raw)) continue;
     // Chat around the address: "pincode galat tha", "sahi wala 400053 hai aur ghar Flat 4"
     let part = raw;
     if (/\b(galat|sahi|wrong|correct|hai|tha|please|pls|mera|naya|my)\b/i.test(raw) && !/[.:।]\s/.test(raw)) {
@@ -220,6 +222,16 @@ export function parseAddress(text: string): { line1?: string; landmark?: string;
   }
   const line1 = line1Parts.length ? line1Parts.join(', ') : undefined;
   return { line1, landmark, pincode };
+}
+
+const PICTURES = /[\p{Extended_Pictographic}\p{Emoji_Modifier}\uFE0F\u200D\s]+/u;
+/** A thumbs up is a yes. Otherwise drops emoji at the start, which would hide a "yes" behind them. */
+export function readEmoji(text: string): string {
+  const rest = text.replace(new RegExp(`^${PICTURES.source}`, 'u'), '');
+  if (rest) return rest;
+  if (/[👍👌✅🆗]/u.test(text)) return 'yes';
+  if (/[👎❌]/u.test(text)) return 'no';
+  return text.includes('🙏') ? 'thanks' : text;
 }
 
 /**

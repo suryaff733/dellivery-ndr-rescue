@@ -4,6 +4,7 @@ import { costInr } from './agent/llm.js';
 import type { Conversation } from './agent/conversation.js';
 import { config } from './config.js';
 import { IpLimiter } from './demo.js';
+import { actionForDesk, detailForDesk, messagesForDesk } from './privacy.js';
 import type { RescueService } from './service.js';
 
 export interface OpsAuth {
@@ -80,8 +81,8 @@ const summary = (c: Conversation) => ({
   state: c.state,
   source: c.source,
   human_takeover: c.humanTakeover,
-  pending: c.pending,
-  outcome: c.outcome,
+  pending: config.opsShowPrivate ? c.pending : actionForDesk(c.pending),
+  outcome: config.opsShowPrivate ? c.outcome : actionForDesk(c.outcome),
   created_at: c.createdAt,
   last_customer_at: c.lastCustomerAt,
   last_agent_at: c.lastAgentAt,
@@ -129,8 +130,8 @@ export function registerOpsRoutes(
       const [messages, timeline] = await Promise.all([service.repo.getMessages(s.conv.id), service.repo.getTimeline(s.conv.awb)]);
       return {
         conversation: summary(s.conv),
-        messages: messages.map(({ role, text, at }) => ({ role, text, at })),
-        timeline: timeline.map(({ type, detail, at }) => ({ type, detail, at })),
+        messages: (config.opsShowPrivate ? messages : messagesForDesk(messages)).map(({ role, text, at }) => ({ role, text, at })),
+        timeline: timeline.map(({ type, detail, at }) => ({ type, detail: config.opsShowPrivate ? detail : detailForDesk(detail), at })),
       };
     });
 

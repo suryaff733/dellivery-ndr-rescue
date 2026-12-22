@@ -7,12 +7,13 @@ import type { Lang } from './lang.js';
  * The answers are fixed sentences filled with facts from the order. Where we have no fact
  * (charges, opening the box), we say so and point to the team instead of guessing.
  */
-export const TOPICS = ['greeting', 'thanks', 'identity', 'safe', 'order', 'amount', 'fee', 'how_to_pay', 'where', 'why', 'when', 'my_address', 'call', 'other'] as const;
-export type Topic = (typeof TOPICS)[number];
+export const TOPICS = ['greeting', 'thanks', 'identity', 'safe', 'order', 'amount', 'fee', 'how_to_pay', 'where', 'why', 'when', 'my_address', 'call', 'team', 'other'] as const;
+/** 'secret' is set by our own check for card numbers and OTPs, never by the LLM. */
+export type Topic = (typeof TOPICS)[number] | 'secret';
 
 // These must be the whole message: "Hi, tomorrow evening" is an answer, not a greeting.
 const GREETING =
-  /^\s*((hi+|hii+|hello+|hey+|namaste|namaskar|vanakkam|good (morning|afternoon|evening)|how are you|how r u|(aap )?kaise (ho|hain|hai)|नमस्ते|नमस्कार|हेलो|हैलो|आप कैसे हैं|வணக்கம்|ஹலோ|எப்படி இருக்கீங்க|எப்படி இருக்கிறீர்கள்)( (there|ji|sir|madam|team|जी))?[\s,.!?।]*)+$/i;
+  /^\s*((hi+|hello+|hey+|namaste|namaskar|vanakkam|good (morning|afternoon|evening)|how are you|how r u|(aap )?kaise (ho|hain|hai)|नमस्ते|नमस्कार|हेलो|हैलो|आप कैसे हैं|வணக்கம்|ஹலோ|எப்படி இருக்கீங்க|எப்படி இருக்கிறீர்கள்)( (there|ji|sir|madam|team|जी))?[\s,.!?।]*)+$/i;
 const THANKS = /^\s*(thanks?( you)?( so much| a lot)?|thank u|thx|ty|dhanya?vaad|shukriya|धन्यवाद|शुक्रिया|நன்றி)[\s,.!।]*$/i;
 
 const MATCHERS: Array<[Topic, RegExp]> = [
@@ -21,6 +22,8 @@ const MATCHERS: Array<[Topic, RegExp]> = [
     'identity',
     /\b(your|ur) (good )?name\b|\bwho('?s| are| is| r) (you|this|u)\b|\bare (you|u) (an? )?(real|human|bot|robot|ai|person|computer|machine)\b|\b(aap|tum) (kaun|kon)\b|\b(kaun|kon) (ho|bol)\b|\b(aapka|tumhara|aap ka) (shubh )?naam\b|आप कौन|कौन (हो|बोल)|(आपका|तुम्हारा) (शुभ )?नाम|रोबोट|(நீங்க(ள்)?|நீ) யார்|யார் (நீங்க|பேசு)|(உங்கள்|உங்க|உன்) பெயர்|ரோபோ/i,
   ],
+  // A person has to look at these.
+  ['team', /\balready (received|got it|paid|delivered)\b|\b(paid|received|delivered)( it)? already\b|\bdamaged\b|\b(pick|collect) it (up )?(myself|from)\b|\b(mil (gaya|chuka) hai|tuta hua)\b|मिल (गया|चुका) है|टूटा हुआ|கிடைத்துவிட்டது|உடைந்த/i],
   [
     'other',
     /\bopen\b.{0,15}\b(box|parcel|package|it)\b.{0,15}\b(before|first|check)|\b(someone else|any ?one else|neighbou?r|brother|sister|mother|father|wife|husband|friend|watchman|security)\b.{0,20}\b(collect|receive|accept|take)\b|\b(khol ke|kholkar)\b|\b(koi aur|padosi)\b.{0,20}\ble\b|खोल(कर| के)|(कोई और|पड़ोसी).{0,15}ले|திறந்து|வேறு யாராவது/i,
@@ -126,6 +129,8 @@ export function answer(topic: Topic, L: Lang, f: Facts, c: Ctx): string {
         my_address: `We have an address in ${place}. If it's wrong, please send the full correct address.`,
         call: `I can't make calls from this chat. You can reach our team at ${c.contact}.`,
         other: `I don't have that information here. Our team can tell you: ${c.contact}.`,
+        team: `Our team will help you with this. You can reach them at ${c.contact}.`,
+        secret: "Please don't share card numbers, OTPs, PINs, passwords or ID numbers here. We never need them, and I have removed what you sent.",
       }[topic];
     case 'hinglish':
       return {
@@ -143,6 +148,8 @@ export function answer(topic: Topic, L: Lang, f: Facts, c: Ctx): string {
         my_address: `Hamare paas ${place} ka address hai. Galat ho to poora sahi address bhejiye.`,
         call: `Main is chat se call nahi kar sakta. Hamari team se yahan baat karein: ${c.contact}.`,
         other: `Yeh jaankari mere paas nahi hai. Hamari team bata degi: ${c.contact}.`,
+        team: `Ismein hamari team madad karegi. Yahan baat karein: ${c.contact}.`,
+        secret: "Kripya yahan card number, OTP, PIN, password ya ID number na bhejein. Humein inki zaroorat nahi hoti. Aapne jo bheja tha, woh hata diya hai.",
       }[topic];
     case 'hi':
       return {
@@ -160,6 +167,8 @@ export function answer(topic: Topic, L: Lang, f: Facts, c: Ctx): string {
         my_address: `हमारे पास ${place} का पता है। गलत हो तो पूरा सही पता भेजें।`,
         call: `मैं इस चैट से कॉल नहीं कर सकता। हमारी टीम से यहाँ बात करें: ${c.contact}।`,
         other: `यह जानकारी मेरे पास नहीं है। हमारी टीम बता देगी: ${c.contact}।`,
+        team: `इसमें हमारी टीम मदद करेगी। यहाँ बात करें: ${c.contact}।`,
+        secret: "कृपया यहाँ कार्ड नंबर, OTP, PIN, पासवर्ड या पहचान नंबर न भेजें। हमें इनकी ज़रूरत नहीं होती। आपने जो भेजा था, उसे हटा दिया है।",
       }[topic];
     case 'ta':
       return {
@@ -177,6 +186,8 @@ export function answer(topic: Topic, L: Lang, f: Facts, c: Ctx): string {
         my_address: `எங்களிடம் ${place} முகவரி உள்ளது. தவறாக இருந்தால் முழு சரியான முகவரியை அனுப்புங்கள்.`,
         call: `இந்த அரட்டையிலிருந்து அழைக்க முடியாது. எங்கள் குழுவை இங்கே தொடர்பு கொள்ளுங்கள்: ${c.contact}.`,
         other: `அந்தத் தகவல் என்னிடம் இல்லை. எங்கள் குழு சொல்லும்: ${c.contact}.`,
+        team: `இதில் எங்கள் குழு உதவும். இங்கே தொடர்பு கொள்ளுங்கள்: ${c.contact}.`,
+        secret: "கார்டு எண், OTP, PIN, கடவுச்சொல் அல்லது அடையாள எண்ணை இங்கு அனுப்ப வேண்டாம். அவை எங்களுக்குத் தேவையில்லை. நீங்கள் அனுப்பியதை நீக்கிவிட்டேன்.",
       }[topic];
   }
 }
@@ -187,4 +198,28 @@ export const NEXT: Record<Lang, { again: string; wanted: string }> = {
   hinglish: { again: 'Hum dobara kab aayein?', wanted: 'Kya aapko order abhi bhi chahiye? Hum dobara aa sakte hain, ya seller ko wapas bhej sakte hain.' },
   hi: { again: 'हम दोबारा कब आएँ?', wanted: 'क्या आपको ऑर्डर अभी भी चाहिए? हम दोबारा आ सकते हैं, या विक्रेता को वापस भेज सकते हैं।' },
   ta: { again: 'மீண்டும் எப்போது வரலாம்?', wanted: 'உங்களுக்கு ஆர்டர் இன்னும் வேண்டுமா? மீண்டும் வரலாம், அல்லது விற்பனையாளருக்குத் திருப்பி அனுப்பலாம்.' },
+};
+
+/** Short replies around the main question. */
+export const SHORT: Record<Lang, { retry: string; settled: (contact: string) => string; timePassed: (days: string) => string }> = {
+  en: {
+    retry: "Sorry, I didn't get that.",
+    settled: (c) => `This is already settled, so I can't change it in this chat. Please contact our team: ${c}.`,
+    timePassed: (d) => `Sorry, that time has already passed today. Would ${d} work?`,
+  },
+  hinglish: {
+    retry: 'Sorry, samajh nahi aaya.',
+    settled: (c) => `Yeh pehle hi tay ho chuka hai, is chat mein badal nahi sakta. Hamari team se baat karein: ${c}.`,
+    timePassed: (d) => `Sorry, aaj woh time nikal chuka hai. Kya ${d} chalega?`,
+  },
+  hi: {
+    retry: 'माफ़ कीजिए, समझ नहीं आया।',
+    settled: (c) => `यह पहले ही तय हो चुका है, इस चैट में बदल नहीं सकता। हमारी टीम से बात करें: ${c}।`,
+    timePassed: (d) => `माफ़ कीजिए, आज वह समय निकल चुका है। क्या ${d} ठीक रहेगा?`,
+  },
+  ta: {
+    retry: 'மன்னிக்கவும், புரியவில்லை.',
+    settled: (c) => `இது ஏற்கனவே முடிவாகிவிட்டது, இந்த அரட்டையில் மாற்ற முடியாது. எங்கள் குழுவைத் தொடர்பு கொள்ளுங்கள்: ${c}.`,
+    timePassed: (d) => `மன்னிக்கவும், இன்று அந்த நேரம் முடிந்துவிட்டது. ${d} சரியா?`,
+  },
 };

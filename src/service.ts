@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { config } from './config.js';
 import type { ChatMessage, Conversation, EventType, TimelineEvent } from './agent/conversation.js';
-import { handleCustomerMessage, newConversation, openingMessage, type EngineDeps } from './agent/engine.js';
+import { handleCustomerMessage, MAX_CHARS, newConversation, openingMessage, type EngineDeps } from './agent/engine.js';
 import { understandByLlm } from './agent/llm.js';
 import { brandConfig } from './agent/brands.js';
 import { applyTone, MSG } from './agent/messages.js';
 import type { NewConversation, Repo } from './db/repo.js';
+import { redactSecrets } from './privacy.js';
 import { TmsClient } from './tms/client.js';
 import type { NdrEvent } from './tms/types.js';
 
@@ -130,15 +131,16 @@ export class RescueService {
       const stored = await this.repo.getConversation(conversationId);
       if (!stored) return null;
       const { conv, tmsKey } = stored;
+      const saved = redactSecrets(text.slice(0, MAX_CHARS)).text; // card numbers, OTPs and the like are never stored
       const step = await handleCustomerMessage(conv, text, this.deps(tmsKey));
       if (step.replies.length) conv.lastAgentAt = this.now().toISOString();
       await this.repo.saveConversation(conv);
       await this.record(
         conv,
-        [{ role: 'customer', text }, ...step.replies.map((r) => ({ role: 'agent' as const, text: r }))],
+        [{ role: 'customer', text: saved }, ...step.replies.map((r) => ({ role: 'agent' as const, text: r }))],
         [{ type: 'MESSAGE_IN', detail: {} }, ...step.events, ...step.replies.map(() => ({ type: 'MESSAGE_OUT' as const, detail: {} }))],
       );
-      return { conv, messages: step.replies };
+      return { conv, messages: step.replies, saved };
     });
   }
 

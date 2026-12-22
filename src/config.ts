@@ -27,6 +27,8 @@ export const config = {
   pollEveryMs: num('POLL_EVERY_SEC', 60) * 1000,
   // Pause between feed pages, so a sweep uses about half the TMS rate limit and live chats get the rest.
   pollPageGapMs: num('POLL_PAGE_GAP_MS', 4000),
+  // The hackathon console login is public, so phones, e-mails and addresses are hidden unless this is set.
+  opsShowPrivate: process.env.OPS_SHOW_PRIVATE === 'true',
   opsUser: process.env.OPS_USER ?? '',
   opsPassword: process.env.OPS_PASSWORD ?? '',
   opsSecret: process.env.OPS_SECRET ?? '',

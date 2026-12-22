@@ -24,8 +24,18 @@ export async function buildServer(service: RescueService, health: HealthInfo = {
   app.options('/api/demo/*', async (_req, reply) => reply.code(204).send());
   app.options('/api/ops/*', async (_req, reply) => reply.code(204).send());
 
+  // Internal errors can name tables, hosts or values, so the caller only hears that something failed.
+  app.setErrorHandler((err: Error & { statusCode?: number }, req, reply) => {
+    const code = err.statusCode && err.statusCode < 500 ? err.statusCode : 500;
+    if (code === 500) req.log.error({ err: err.message }, 'request failed');
+    return reply.code(code).send({ error: code === 500 ? 'Something went wrong, try again' : err.message });
+  });
+  app.addHook('onSend', async (req, reply) => {
+    if (req.url.startsWith('/api/')) reply.header('Cache-Control', 'no-store');
+  });
+
   const webhook: WebhookStatus = { received: 0, opened: 0 };
-  app.get('/health', async () => ({ ok: true, ...health, webhook }));
+  app.get('/health', async () => ({ ok: true, ...health, dbHost: undefined, dbError: health.dbError && 'unavailable', webhook }));
 
   // ---------------- Eval hooks (used by the automated grader) ----------------
   if (config.evalHooksEnabled) {
