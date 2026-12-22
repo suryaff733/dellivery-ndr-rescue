@@ -29,6 +29,8 @@ export const config = {
   pollPageGapMs: num('POLL_PAGE_GAP_MS', 4000),
   // The hackathon console login is public, so phones, e-mails and addresses are hidden unless this is set.
   opsShowPrivate: process.env.OPS_SHOW_PRIVATE === 'true',
+  // From @BotFather. Empty = no Telegram bot.
+  telegramToken: process.env.TELEGRAM_BOT_TOKEN ?? '',
   opsUser: process.env.OPS_USER ?? '',
   opsPassword: process.env.OPS_PASSWORD ?? '',
   opsSecret: process.env.OPS_SECRET ?? '',

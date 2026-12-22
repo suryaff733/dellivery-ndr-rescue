@@ -68,6 +68,10 @@ Run them with `npm run eval -- data/blind_style.jsonl --verbose`, adding `--llm`
 
 Most chats there are sandbox NDRs opened by the poller, with no real customer behind them, so the reply and rescue rates are low. The list opens on chats where someone replied.
 
+## Telegram (optional)
+
+The same agent can also run as a Telegram bot, with Yes/No buttons. It is off unless `TELEGRAM_BOT_TOKEN` is set. Setup: [docs/TELEGRAM.md](docs/TELEGRAM.md).
+
 ## Private data
 
 - **Secrets are removed before anything else happens.** Card numbers, CVV, OTP, PIN, passwords, Aadhaar, PAN and bank account numbers are cut out before a message is read, saved or sent to Gemini, and the customer is asked not to share them. This is pattern matching, so an unusual format can slip through.
@@ -105,6 +109,7 @@ npm run eval             # eval harness (add -- --llm to use Gemini for unknown 
 | `DATABASE_URL` | Chats are kept in memory and lost on restart; the poller stays off |
 | `GEMINI_API_KEY` | Rules only; the agent asks again when it doesn't understand |
 | `OPS_USER`, `OPS_PASSWORD`, `OPS_SECRET` | Console login is refused |
+| `TELEGRAM_BOT_TOKEN` | No Telegram bot |
 | `POLLER_ENABLED=true` | NDRs are not picked up on their own |
 
 To use the web pages against a local API, serve `web/` on any localhost port and open `/?api=http://localhost:3000` or `/console.html?api=http://localhost:3000`.

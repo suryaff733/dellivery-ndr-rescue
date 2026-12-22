@@ -21,6 +21,15 @@ export class IpLimiter {
   }
 }
 
+/** Creates a made-up customer with a failed delivery in the TMS sandbox and opens the chat. Used by the web page and Telegram. */
+export async function startSandboxChat(service: RescueService, tmsKey: string, reason: string, language: string) {
+  const ndr = await service.tms(tmsKey).createSandboxNdr({ reason_code: reason, language, customer_name: DEMO_NAMES[Math.floor(Math.random() * DEMO_NAMES.length)] });
+  const { conv, messages } = await service.startDemo(ndr, tmsKey);
+  // Shown so the visitor knows who they are playing. The customer is made up, so the name is not personal data.
+  const customer = { name: ndr.customer.name, brand: conv.brand, items: conv.items ?? [], cod_amount: conv.paymentMode === 'COD' ? (conv.codAmount ?? null) : null };
+  return { conv, messages, customer };
+}
+
 /**
  * Public demo API for the web frontend. Uses the server's own sandbox TMS key, so no key
  * ever reaches the browser, and only touches conversations it started itself (source "sandbox").
@@ -40,11 +49,7 @@ export function registerDemoRoutes(app: FastifyInstance, service: RescueService)
     const reason = REASONS.includes(req.body?.reason ?? '') ? req.body!.reason! : 'CUSTOMER_NOT_REACHABLE';
     const language = LANGS.includes(req.body?.language ?? '') ? req.body!.language! : 'en';
     try {
-      const tms = service.tms(config.tmsApiKey);
-      const ndr = await tms.createSandboxNdr({ reason_code: reason, language, customer_name: DEMO_NAMES[Math.floor(Math.random() * DEMO_NAMES.length)] });
-      const { conv, messages } = await service.startDemo(ndr, config.tmsApiKey);
-      // The page shows who the visitor is playing. This customer is made up, so the name is not personal data.
-      const customer = { name: ndr.customer.name, brand: conv.brand, items: conv.items ?? [], cod_amount: conv.paymentMode === 'COD' ? (conv.codAmount ?? null) : null };
+      const { conv, messages, customer } = await startSandboxChat(service, config.tmsApiKey, reason, language);
       return { conversation_id: conv.id, awb: conv.awb, reason: conv.reason, language: conv.language, customer, messages: messages.map((text) => ({ text })) };
     } catch (err) {
       if (err instanceof TmsError) return reply.code(err.status).send({ error: err.message });

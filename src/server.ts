@@ -5,6 +5,7 @@ import { TmsError } from './tms/client.js';
 import { registerCors, registerDemoRoutes } from './demo.js';
 import { registerWebhook, type IntakeStatus, type WebhookStatus } from './intake.js';
 import type { KeepAwakeStatus } from './keepAwake.js';
+import { registerTelegram, type TelegramBot, type TelegramStatus } from './telegram.js';
 import { registerOpsRoutes } from './ops.js';
 
 export interface HealthInfo {
@@ -13,9 +14,10 @@ export interface HealthInfo {
   dbError: string | null;
   poller?: IntakeStatus;
   keepAwake?: KeepAwakeStatus;
+  telegram?: TelegramStatus;
 }
 
-export async function buildServer(service: RescueService, health: HealthInfo = { db: 'memory', dbHost: null, dbError: null }) {
+export async function buildServer(service: RescueService, health: HealthInfo = { db: 'memory', dbHost: null, dbError: null }, bot?: TelegramBot) {
   // Request logs carry no bodies, so no customer PII ends up in logs.
   const app = Fastify({ logger: { level: 'info' }, trustProxy: true });
 
@@ -66,6 +68,7 @@ export async function buildServer(service: RescueService, health: HealthInfo = {
   registerDemoRoutes(app, service);
   registerOpsRoutes(app, service);
   registerWebhook(app, service, config.tmsApiKey, webhook);
+  if (bot) registerTelegram(app, bot);
 
   return app;
 }

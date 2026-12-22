@@ -1,5 +1,6 @@
 import pg from 'pg';
 import type { ChatMessage, Conversation, TimelineEvent } from '../agent/conversation.js';
+import type { Lang } from '../agent/lang.js';
 import { pgConfigFromUrl } from './url.js';
 
 export interface ConversationFilter {
@@ -25,6 +26,14 @@ export interface StoredConversation {
   tmsKey: string;
 }
 
+/** Which conversation a Telegram chat is in. No name or username is kept. */
+export interface ChatLink {
+  chatId: string;
+  conversationId: string | null;
+  language: Lang;
+  lastUpdateId: number; // updates up to this one are done, so a repeat is ignored
+}
+
 /** Storage used by the service. Postgres in production, memory in tests. */
 export interface Repo {
   insertConversation(conv: Conversation, tmsKey: string): Promise<void>;
@@ -42,6 +51,9 @@ export interface Repo {
   getTimeline(awb: string): Promise<TimelineEvent[]>;
   dueForReminder(before: string): Promise<StoredConversation[]>;
   dueForHandoff(before: string): Promise<StoredConversation[]>;
+  getChatLink(chatId: string): Promise<ChatLink | null>;
+  saveChatLink(link: ChatLink): Promise<void>;
+  chatOfConversation(conversationId: string): Promise<string | null>;
 }
 
 const SCHEMA = `
@@ -84,6 +96,14 @@ CREATE TABLE IF NOT EXISTS events (
   at              TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS events_awb_idx ON events (awb, id);
+
+CREATE TABLE IF NOT EXISTS telegram_chats (
+  chat_id         TEXT PRIMARY KEY,
+  conversation_id TEXT REFERENCES conversations(id),
+  language        TEXT NOT NULL,
+  last_update_id  BIGINT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS telegram_chats_conv_idx ON telegram_chats (conversation_id);
 `;
 
 export class PgRepo implements Repo {
@@ -218,6 +238,25 @@ export class PgRepo implements Repo {
     );
     return r.rows.map((x) => ({ conv: x.data as Conversation, tmsKey: x.tms_key as string }));
   }
+
+  async getChatLink(chatId: string) {
+    const r = await this.pool.query('SELECT conversation_id, language, last_update_id FROM telegram_chats WHERE chat_id=$1', [chatId]);
+    const x = r.rows[0];
+    return x ? { chatId, conversationId: x.conversation_id as string | null, language: x.language as Lang, lastUpdateId: Number(x.last_update_id) } : null;
+  }
+
+  async saveChatLink(l: ChatLink) {
+    await this.pool.query(
+      `INSERT INTO telegram_chats (chat_id, conversation_id, language, last_update_id) VALUES ($1,$2,$3,$4)
+       ON CONFLICT (chat_id) DO UPDATE SET conversation_id=$2, language=$3, last_update_id=$4`,
+      [l.chatId, l.conversationId, l.language, l.lastUpdateId],
+    );
+  }
+
+  async chatOfConversation(conversationId: string) {
+    const r = await this.pool.query('SELECT chat_id FROM telegram_chats WHERE conversation_id=$1 LIMIT 1', [conversationId]);
+    return (r.rows[0]?.chat_id as string | undefined) ?? null;
+  }
 }
 
 /** In-memory repo for tests and for running without a database. */
@@ -280,5 +319,16 @@ export class MemoryRepo implements Repo {
   }
   async dueForHandoff(before: string) {
     return [...this.convs.values()].filter((s) => s.conv.state === 'awaiting_reply' && s.conv.remindersSent >= 1 && (s.conv.lastAgentAt ?? '') < before);
+  }
+  links = new Map<string, ChatLink>();
+  async getChatLink(chatId: string) {
+    const l = this.links.get(chatId);
+    return l ? { ...l } : null;
+  }
+  async saveChatLink(link: ChatLink) {
+    this.links.set(link.chatId, { ...link });
+  }
+  async chatOfConversation(conversationId: string) {
+    return [...this.links.values()].find((l) => l.conversationId === conversationId)?.chatId ?? null;
   }
 }

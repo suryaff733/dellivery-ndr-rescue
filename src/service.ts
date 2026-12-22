@@ -11,7 +11,7 @@ import { TmsClient } from './tms/client.js';
 import type { NdrEvent } from './tms/types.js';
 
 /** Serialises work per conversation so two messages can't race on the same state. */
-class KeyedMutex {
+export class KeyedMutex {
   private tails = new Map<string, Promise<unknown>>();
   run<T>(key: string, fn: () => Promise<T>): Promise<T> {
     const prev = this.tails.get(key) ?? Promise.resolve();
@@ -34,7 +34,15 @@ export class RescueService {
   private remindersRunning = false;
   private readonly tmsClients = new Map<string, TmsClient>();
 
+  /** Set by a push channel (Telegram). The web chat polls instead. */
+  onOutbound: ((conversationId: string, text: string) => Promise<void>) | null = null;
+
   constructor(private readonly opts: ServiceOptions) {}
+
+  /** Not awaited: a slow channel must not hold up the chat, and the message is already saved. */
+  private push(conversationId: string, text: string) {
+    void this.onOutbound?.(conversationId, text).catch(() => undefined);
+  }
 
   get repo() {
     return this.opts.repo;
@@ -131,7 +139,7 @@ export class RescueService {
       const stored = await this.repo.getConversation(conversationId);
       if (!stored) return null;
       const { conv, tmsKey } = stored;
-      const saved = redactSecrets(text.slice(0, MAX_CHARS)).text; // card numbers, OTPs and the like are never stored
+      const { text: saved, found: secret } = redactSecrets(text.slice(0, MAX_CHARS)); // card numbers, OTPs and the like are never stored
       const step = await handleCustomerMessage(conv, text, this.deps(tmsKey));
       if (step.replies.length) conv.lastAgentAt = this.now().toISOString();
       await this.repo.saveConversation(conv);
@@ -140,7 +148,7 @@ export class RescueService {
         [{ role: 'customer', text: saved }, ...step.replies.map((r) => ({ role: 'agent' as const, text: r }))],
         [{ type: 'MESSAGE_IN', detail: {} }, ...step.events, ...step.replies.map(() => ({ type: 'MESSAGE_OUT' as const, detail: {} }))],
       );
-      return { conv, messages: step.replies, saved };
+      return { conv, messages: step.replies, saved, secret };
     });
   }
 
@@ -168,6 +176,7 @@ export class RescueService {
       stored.conv.lastAgentAt = this.now().toISOString();
       await this.repo.saveConversation(stored.conv);
       await this.record(stored.conv, [{ role: 'human', text }], [{ type: 'MESSAGE_OUT', detail: { by: 'human' } }]);
+      this.push(conversationId, text);
       return { ok: true };
     });
   }
@@ -194,7 +203,9 @@ export class RescueService {
         fresh.conv.remindersSent = 1;
         fresh.conv.lastAgentAt = this.now().toISOString();
         await this.repo.saveConversation(fresh.conv);
-        await this.record(fresh.conv, [{ role: 'agent', text: applyTone(MSG[fresh.conv.language].reminder, fresh.conv.language, (this.opts.brand ?? brandConfig)(fresh.conv.brand).tone) }], [{ type: 'REMINDER_SENT', detail: {} }]);
+        const text = applyTone(MSG[fresh.conv.language].reminder, fresh.conv.language, (this.opts.brand ?? brandConfig)(fresh.conv.brand).tone);
+        await this.record(fresh.conv, [{ role: 'agent', text }], [{ type: 'REMINDER_SENT', detail: {} }]);
+        this.push(fresh.conv.id, text);
       });
     }
     for (const s of await this.repo.dueForHandoff(handoffCutoff)) {

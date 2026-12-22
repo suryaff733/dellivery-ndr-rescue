@@ -241,6 +241,7 @@
     try {
       const h = await fetch(API + '/health').then((r) => r.json());
       el.classList.add('up'); $('apiText').textContent = 'Live';
+      if (h.telegram?.ready && /^\w+$/.test(h.telegram.username)) { $('tgLink').href = `https://t.me/${h.telegram.username}`; $('tg').hidden = false; }
     } catch { el.classList.add('down'); $('apiText').textContent = 'Server unreachable'; }
   })();
 })();

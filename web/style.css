@@ -161,3 +161,4 @@ footer { padding: 0 24px 28px; text-align: center; font-size: 13px; color: var(-
   .msg.new { animation-name: fade; } .case { transition: none; } .case:hover:not(:disabled) { transform: none; }
   @keyframes fade { from { opacity: 0; } }
 }
+.tg { text-align: center; margin: 0 0 18px; font-size: 14px; color: var(--muted); } .tg[hidden] { display: none; } .tg a { color: var(--link); font-weight: 500; }

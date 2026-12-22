@@ -5,6 +5,7 @@ import { NdrPoller } from './intake.js';
 import { startKeepAwake } from './keepAwake.js';
 import { buildServer, type HealthInfo } from './server.js';
 import { RescueService } from './service.js';
+import { TelegramBot } from './telegram.js';
 
 async function connectWithRetry(url: string, attempts = 5): Promise<PgRepo> {
   let last: unknown;
@@ -41,7 +42,11 @@ async function main() {
   const service = new RescueService({ repo });
   const poller = new NdrPoller(service, config.tmsApiKey);
   health.poller = poller.status;
-  const app = await buildServer(service, health);
+  const publicUrl = process.env.RENDER_EXTERNAL_URL;
+  // Only the public server registers with Telegram, so a laptop can't take the live bot's messages.
+  const bot = config.telegramToken && config.tmsApiKey && publicUrl ? new TelegramBot(service, config.telegramToken, (msg) => app.log.info(msg)) : undefined;
+  health.telegram = bot?.status;
+  const app = await buildServer(service, health, bot);
 
   // Reminder / hand-off loop. Runs every minute.
   setInterval(() => {
@@ -50,6 +55,7 @@ async function main() {
 
   await app.listen({ port: config.port, host: '0.0.0.0' });
   health.keepAwake = startKeepAwake().status;
+  if (bot && publicUrl) void bot.connect(publicUrl);
 
   // Without a database a restart would forget who was contacted and message everyone again.
   if (config.pollerEnabled && config.tmsApiKey && health.db === 'postgres') poller.start((msg) => app.log.info(msg));

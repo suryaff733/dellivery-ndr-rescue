@@ -13,7 +13,7 @@ Three rules shape the design:
 ```mermaid
 flowchart LR
   TMS[(Dellivery TMS)]
-  Customer([Customer<br/>chat page])
+  Customer([Customer<br/>chat page or Telegram])
   Desk([NDR desk<br/>ops console])
 
   subgraph API["API server (Render)"]
