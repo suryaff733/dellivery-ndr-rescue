@@ -72,6 +72,7 @@ export function findTopic(text: string): Topic | undefined {
   if (THANKS.test(t)) return 'thanks';
   if (/\b(call|phone|mobile|contact)\b.{0,40}(?<!\d)[6-9]\d{9}(?!\d)/i.test(t)) return /\b(change|update|new|wrong|different)\b/i.test(t) ? 'other' : 'call';
   if (/\d/.test(t)) return undefined;
+  if (/\b(don'?t|do not|never|no need to|please no) (call|phone|ring)\b|\b(call|phone) (mat|na) kar\w*|(कॉल|फ़?ोन) (मत|ना|न) |(கால்|போன்) (பண்ண|செய்ய) ?வேண்டாம்/i.test(t)) return 'no_call';
   const topic = MATCHERS.find(([, re]) => re.test(t))?.[0];
   if (topic === 'call' && /\b(don'?t|do not|never|mat|nahi)\b|मत|नहीं|வேண்டாம்/i.test(t)) return undefined;
   return topic;

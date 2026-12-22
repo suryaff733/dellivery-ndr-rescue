@@ -1,7 +1,7 @@
 import type { Lang } from './lang.js';
 
 /** Replies for messages that are neither an answer nor a question about the order. Written per language, like the rest. */
-export const EXTRA_TOPICS = ['help', 'later', 'sorry', 'location', 'language', 'same_address', 'note'] as const;
+export const EXTRA_TOPICS = ['help', 'later', 'sorry', 'location', 'language', 'same_address', 'no_call', 'note'] as const;
 export type ExtraTopic = (typeof EXTRA_TOPICS)[number];
 
 /** What a customer may ask the courier to do. A fixed list, so nothing they type is copied into the TMS. */
@@ -26,6 +26,7 @@ export const EXTRA: Record<Lang, Texts> = {
     language: 'Sure, English it is.',
     same_address: "Okay, we'll use the address we have.",
     noted: "I've noted that for our team.",
+    no_call: "I only send messages here, I don't make calls.",
     askPincode: 'Thanks. What is the 6-digit pincode for this address?',
     cashLine: ' Please keep the cash ready.',
     note: {
@@ -43,6 +44,7 @@ export const EXTRA: Record<Lang, Texts> = {
     language: 'Theek hai, Hinglish mein baat karte hain.',
     same_address: 'Theek hai, jo address hamare paas hai wahi rakhenge.',
     noted: 'Yeh hamari team ke liye note kar liya hai.',
+    no_call: "Main yahan sirf message karta hoon, call nahi karta.",
     askPincode: 'Shukriya. Is address ka 6 digit pincode kya hai?',
     cashLine: ' Cash ready rakhiye.',
     note: {
@@ -60,6 +62,7 @@ export const EXTRA: Record<Lang, Texts> = {
     language: 'ठीक है, हिन्दी में बात करते हैं।',
     same_address: 'ठीक है, जो पता हमारे पास है वही रखेंगे।',
     noted: 'यह हमारी टीम के लिए नोट कर लिया है।',
+    no_call: "मैं यहाँ केवल संदेश भेजता हूँ, कॉल नहीं करता।",
     askPincode: 'धन्यवाद। इस पते का 6 अंकों का पिनकोड क्या है?',
     cashLine: ' कृपया नकद तैयार रखें।',
     note: {
@@ -77,6 +80,7 @@ export const EXTRA: Record<Lang, Texts> = {
     language: 'சரி, தமிழில் பேசுவோம்.',
     same_address: 'சரி, எங்களிடம் உள்ள முகவரியையே பயன்படுத்துவோம்.',
     noted: 'இதை எங்கள் குழுவுக்காகக் குறித்துக்கொண்டேன்.',
+    no_call: "நான் இங்கு செய்திகள் மட்டுமே அனுப்புகிறேன், அழைப்பதில்லை.",
     askPincode: 'நன்றி. இந்த முகவரியின் 6 இலக்க பின்கோடு என்ன?',
     cashLine: ' பணத்தைத் தயாராக வைத்திருங்கள்.',
     note: {

@@ -91,6 +91,15 @@ describe('edge cases', () => {
     }
   });
 
+  it('does not offer a phone number to someone who does not want calls', async () => {
+    for (const [t, want] of [["don't call me", /only send messages/], ['dont call me, message only', /only send messages/], ['call mat karo', /sirf message/], ['कॉल मत करो', /केवल संदेश/]] as const) {
+      const r = await chat(NR, [t]);
+      assert.match(r.text, want, t);
+      assert.equal(r.state, 'collecting');
+    }
+    assert.match((await chat(NR, ['tomorrow evening', 'no need to call', 'yes'])).text, /booked/);
+  });
+
   it('switches language when asked and stays there', async () => {
     assert.match((await chat(NR, ['hindi please', 'tomorrow evening', 'yes'])).text, /हो गया/);
     assert.match((await chat(NR, ['tomorrow evening', 'tamil please'])).text, /இது சரியா/);
