@@ -43,7 +43,7 @@ describe('brand settings', () => {
   it('still does what the brand allows, in its tone and languages', async () => {
     const { say, fake, opening } = await chat('strict'); // Chennai opens in Tamil unless the brand excludes it
     assert.match(opening, /^Dear Asha/);
-    await say('tomorrow evening');
+    assert.match((await say('tomorrow evening')).messages[0], /^Thank you\. We'll deliver/);
     const done = (await say('yes')).messages[0];
     assert.doesNotMatch(done, /✅/);
     assert.equal(fake.writes[0].kind, 'reattempt');

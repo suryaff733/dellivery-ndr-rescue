@@ -224,5 +224,7 @@ const FORMAL: Record<Lang, Array<[RegExp, string]>> = {
 
 export function applyTone(text: string, lang: Lang, tone: 'friendly' | 'formal'): string {
   if (tone === 'friendly') return text;
-  return FORMAL[lang].reduce((t, [from, to]) => t.replace(from, to), text.replace(/ ?✅/g, '.'));
+  const out = FORMAL[lang].reduce((t, [from, to]) => t.replace(from, to), text.replace(/ ?✅/g, '.'));
+  // "Got it: we'll ..." became "Thank you. we'll ...": the new sentence needs a capital.
+  return out.replace(/^((?:Thank you|Certainly|Dhanyavaad|Ji, zaroor)\. )([a-z])/, (_, start: string, c: string) => start + c.toUpperCase());
 }
