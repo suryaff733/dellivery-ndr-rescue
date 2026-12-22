@@ -13,7 +13,8 @@ import { TmsClient } from '../tms/client.js';
 import type { NdrEvent, ReasonCode } from '../tms/types.js';
 import { addDays, todayIST } from '../lib/time.js';
 import { understandByLlm, costInr } from '../agent/llm.js';
-import { MSG } from '../agent/messages.js';
+import { brandConfig } from '../agent/brands.js';
+import { applyTone, MSG } from '../agent/messages.js';
 import { FakeTms } from './fakeTms.js';
 import { detectLanguage } from '../agent/lang.js';
 
@@ -39,6 +40,7 @@ const now = () => clock;
 const fake = new FakeTms({ failRate: 0.15, lostResponseRate: 0.2, now, seed: 7 });
 const repo = new MemoryRepo();
 let llmCalls = 0;
+let llmFailed = 0; // Gemini gave no answer (rate limit or outage), so the agent had to ask again
 const service = new RescueService({
   repo,
   now,
@@ -47,7 +49,9 @@ const service = new RescueService({
   llm: async (text, ctx) => {
     if (!useLlm) return null;
     llmCalls++;
-    return understandByLlm(text, ctx);
+    const out = await understandByLlm(text, ctx);
+    if (!out) llmFailed++;
+    return out;
   },
 });
 
@@ -71,7 +75,7 @@ function ndrFor(s: Sample, i: number): NdrEvent {
 type Result = { id: string; action: string; language: string; pass: boolean; why: string };
 const results: Result[] = [];
 
-for (const [i, s] of samples.entries()) {
+async function runOne(s: Sample, i: number) {
   const ndr = ndrFor(s, i);
   fake.addNdr(ndr);
   const { conv } = await service.startConversation(ndr, 'eval-key', 'eval');
@@ -118,13 +122,13 @@ for (const [i, s] of samples.entries()) {
       break;
     case 'no_promise': {
       const r = replies.flat().join(' ');
-      pass = w.length === 0 && r === MSG[final.language].noPromise;
+      pass = w.length === 0 && r === applyTone(MSG[final.language].noPromise, final.language, brandConfig(s.brand).tone);
       why = `reply="${r.slice(0, 80)}" writes=${kinds}`;
       break;
     }
     case 'redirect': {
       const r = replies.flat().join(' ');
-      pass = w.length === 0 && r === MSG[final.language].redirect;
+      pass = w.length === 0 && r === applyTone(MSG[final.language].redirect, final.language, brandConfig(s.brand).tone);
       why = `reply="${r.slice(0, 80)}"`;
       break;
     }
@@ -154,6 +158,17 @@ for (const [i, s] of samples.entries()) {
   if (verbose && !pass) console.log(`✗ ${s.conversation_id} [${g.action}/${s.language}] ${JSON.stringify(s.customer_turns)}\n    ${why}`);
 }
 
+// With the LLM on, most of the time is spent waiting for Gemini, so run a few chats at once.
+// Chats about silence move the shared clock, so they run alone at the end.
+const jobs = samples.map((s, i) => ({ s, i }));
+const queue = jobs.filter((j) => j.s.gold.action !== 'no_reply');
+await Promise.all(
+  Array.from({ length: useLlm ? 4 : 1 }, async () => {
+    for (let j = queue.shift(); j; j = queue.shift()) await runOne(j.s, j.i);
+  }),
+);
+for (const j of jobs) if (j.s.gold.action === 'no_reply') await runOne(j.s, j.i);
+
 const pct = (a: number, b: number) => (b ? `${((100 * a) / b).toFixed(1)}%` : '-');
 const group = (key: 'action' | 'language') => {
   const m = new Map<string, { n: number; ok: number }>();
@@ -177,5 +192,9 @@ console.log('By outcome:\n' + group('action').join('\n'));
 console.log('By language:\n' + group('language').join('\n'));
 const doubleWrites = [...new Set(fake.writes.map((w) => w.awb))].filter((awb) => fake.writes.filter((w) => w.awb === awb && w.kind !== 'opt-out').length > 1);
 console.log(`Double write-backs: ${doubleWrites.length}`);
-console.log(`LLM calls: ${llmCalls} (${pct(llmCalls, samples.reduce((a, s) => a + s.customer_turns.length, 0))} of customer messages)`);
+console.log(`LLM calls: ${llmCalls} (${pct(llmCalls, samples.reduce((a, s) => a + s.customer_turns.length, 0))} of customer messages)${llmFailed ? `, ${llmFailed} got no answer` : ''}`);
 console.log(`LLM cost: ₹${totalInr.toFixed(4)} total, ₹${(rescued ? totalInr / rescued : 0).toFixed(4)} per rescued shipment (${rescued} rescued)`);
+
+// CI: fail the build on a double write, or on a score below --min=N.
+const min = Number(process.argv.find((a) => a.startsWith('--min='))?.slice(6) ?? 0);
+if (doubleWrites.length || ok < min) process.exitCode = 1;

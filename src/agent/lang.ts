@@ -3,7 +3,7 @@ export type Lang = 'en' | 'hinglish' | 'hi' | 'ta';
 const TAMIL = /[\u0B80-\u0BFF]/;
 const DEVANAGARI = /[\u0900-\u097F]/;
 const HINGLISH_WORDS =
-  /\b(hai|hain|nahi|nahin|haan|han|kal|parso|parson|karo|kar|kya|kyun|mein|main|ghar|chahiye|bhej|bhejo|theek|thik|sahi|galat|toh|lunga|paas|tha|thi|ho|bhaiya|aa|jao|aaj|abhi|dopahar|subah|shaam|wapas|mat|ji|accha|acha|batao|kaun|pe|ka|ki|ko)\b/gi;
+  /\b(hai|hain|nahi|nahin|haan|han|kal|parso|parson|karo|kar|kya|kyun|mein|main|ghar|chahiye|bhej|bhejo|theek|thik|sahi|galat|toh|lunga|paas|tha|thi|ho|bhaiya|aa|jao|aaj|abhi|dopahar|subah|shaam|wapas|mat|ji|accha|acha|batao|kaun|pe|ka|ki|ko|ke|se|aur|hn|yr|yaar|sham|bhejdo|baje|zarurat|tum|log|hogi|hoga|tab|thoda|mujhe|naya|chalega|aap|ab)\b/gi;
 
 /**
  * Detects the language and script of one customer message.

@@ -24,7 +24,7 @@ Done early, on 22 Dec: https://dellivery-ndr-rescue-lemon.vercel.app/console (lo
 
 ## Fri 25 Dec: per-brand config + harder eval
 
-> (1) G2: per-brand config in `config/brands.json` (tone: formal/friendly, allowed actions, languages), loaded at start and applied in the engine (a disallowed action hands off to the desk) and in templates. (2) Write `data/hidden_style.jsonl`: 60 new test conversations in the same format as data/sample_conversations.jsonl, with phrasings the rules do NOT already know (weekday names, "after lunch", "11 baje", typos, mixed scripts, relatives who ordered, long angry messages, addresses in a different order). Run `npm run eval -- --llm data/hidden_style.jsonl --verbose`, fix failures in rules.ts or the LLM prompt (never by special-casing a test), and record before/after accuracy and ₹ cost per rescue in README. Commit.
+Done early, on 22 Dec (`config/brands.json`, `data/hidden_style.jsonl`, `data/blind_style.jsonl`, scores in README). Go straight to the next task.
 
 ## Sat 26 Dec: docs
 

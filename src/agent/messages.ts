@@ -86,6 +86,7 @@ type Msgs = {
   askChange: string;
   reminder: string;
   writeFailed: (contact: string) => string;
+  deskWillHelp: (contact: string) => string;
 };
 
 const join = (xs: string[], or: string) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} ${or} ${xs[xs.length - 1]}`);
@@ -116,6 +117,7 @@ export const MSG: Record<Lang, Msgs> = {
     askChange: 'No problem. What should we change?',
     reminder: "Reminder from Dellivery: your order is waiting. Reply with a day and time for delivery, or let us know if anything needs fixing. Reply STOP to opt out.",
     writeFailed: (c) => `Sorry, our system is busy and I couldn't save this right now. Our team will follow up with you shortly. You can also reach them at ${c}.`,
+    deskWillHelp: (c) => `Our team will help you with this and contact you shortly. You can also reach them at ${c}.`,
   },
   hinglish: {
     askDate: 'Kaun se din aayein? Aaj se 3 din tak deliver kar sakte hain (Sunday nahi).',
@@ -142,6 +144,7 @@ export const MSG: Record<Lang, Msgs> = {
     askChange: 'Koi baat nahi. Kya badalna hai?',
     reminder: 'Dellivery reminder: aapka order intezaar kar raha hai. Delivery ka din aur time batayein, ya kuch theek karna ho to bataiye. Band karne ke liye STOP likhein.',
     writeFailed: (c) => `Sorry, abhi system busy hai, yeh save nahi ho paya. Hamari team aapse jaldi sampark karegi. Aap ${c} par bhi baat kar sakte hain.`,
+    deskWillHelp: (c) => `Ismein hamari team aapki madad karegi aur jaldi sampark karegi. Aap ${c} par bhi baat kar sakte hain.`,
   },
   hi: {
     askDate: 'हम किस दिन आएँ? आज से 3 दिन आगे तक डिलीवरी हो सकती है (रविवार नहीं)।',
@@ -168,6 +171,7 @@ export const MSG: Record<Lang, Msgs> = {
     askChange: 'कोई बात नहीं। क्या बदलना है?',
     reminder: 'Dellivery रिमाइंडर: आपका ऑर्डर इंतज़ार कर रहा है। डिलीवरी का दिन और समय बताएँ, या कुछ ठीक करना हो तो बताएँ। बंद करने के लिए STOP लिखें।',
     writeFailed: (c) => `माफ़ कीजिए, अभी सिस्टम व्यस्त है और यह सेव नहीं हो पाया। हमारी टीम जल्द आपसे संपर्क करेगी। आप ${c} पर भी बात कर सकते हैं।`,
+    deskWillHelp: (c) => `इसमें हमारी टीम आपकी मदद करेगी और जल्द संपर्क करेगी। आप ${c} पर भी बात कर सकते हैं।`,
   },
   ta: {
     askDate: 'எந்த நாள் வரலாம்? இன்று முதல் 3 நாட்கள் வரை டெலிவரி செய்யலாம் (ஞாயிறு தவிர).',
@@ -194,5 +198,31 @@ export const MSG: Record<Lang, Msgs> = {
     askChange: 'பரவாயில்லை. எதை மாற்ற வேண்டும்?',
     reminder: 'Dellivery நினைவூட்டல்: உங்கள் ஆர்டர் காத்திருக்கிறது. டெலிவரிக்கான நாள், நேரத்தைச் சொல்லுங்கள், அல்லது ஏதேனும் சரிசெய்ய வேண்டுமா என்று சொல்லுங்கள். நிறுத்த STOP என அனுப்புங்கள்.',
     writeFailed: (c) => `மன்னிக்கவும், இப்போது அமைப்பு பிஸியாக உள்ளது, இதைச் சேமிக்க முடியவில்லை. எங்கள் குழு விரைவில் உங்களைத் தொடர்பு கொள்ளும். ${c} என்ற எண்ணிலும் தொடர்பு கொள்ளலாம்.`,
+    deskWillHelp: (c) => `இதில் எங்கள் குழு உங்களுக்கு உதவும், விரைவில் தொடர்பு கொள்ளும். ${c} மூலமும் தொடர்பு கொள்ளலாம்.`,
   },
 };
+
+/** Opening for "cash not ready" when the brand does not let the agent move orders to online payment. */
+const OPENING_COD_NO_PREPAID: Record<Lang, (c: Ctx) => string> = {
+  en: (c) => `Hi ${c.name}, this is Dellivery. Cash wasn't ready for your ${c.brand} order today. When should we come again? (e.g. "tomorrow evening")`,
+  hinglish: (c) => `Namaste ${c.name}, Dellivery se. Aaj aapke ${c.brand} order ke liye cash ready nahi tha. Kab dobara aayein? (jaise "kal shaam")`,
+  hi: (c) => `नमस्ते ${c.name}, Dellivery से। आज आपके ${c.brand} ऑर्डर के लिए नकद तैयार नहीं था। हम दोबारा कब आएँ? (जैसे "कल शाम")`,
+  ta: (c) => `வணக்கம் ${c.name}, Dellivery-யிலிருந்து. இன்று உங்கள் ${c.brand} ஆர்டருக்கு பணம் தயாராக இல்லை. மீண்டும் எப்போது வரலாம்? (எ.கா. "நாளை மாலை")`,
+};
+
+export function openingFor(lang: Lang, reason: ReasonCode, c: Ctx, prepaidAllowed: boolean): string {
+  return reason === 'COD_NOT_READY' && !prepaidAllowed ? OPENING_COD_NO_PREPAID[lang](c) : opening(lang, reason, c);
+}
+
+/** The templates are friendly. A formal brand gets these swaps and no emoji. Hindi and Tamil already use the respectful forms. */
+const FORMAL: Record<Lang, Array<[RegExp, string]>> = {
+  en: [[/^Hi /, 'Dear '], [/^Got it: /, 'Thank you. '], [/^No problem\. /, 'Certainly. '], [/^Sorry, I didn't get that\./, 'We apologise, that was not clear.'], [/^Sorry, I can't/, 'We regret that we cannot'], [/\bI can arrange\b/, 'We can arrange']],
+  hinglish: [[/^Theek hai: /, 'Dhanyavaad. '], [/^Sorry, /, 'Kshama karein, '], [/^Koi baat nahi\. /, 'Ji, zaroor. ']],
+  hi: [[/^कोई बात नहीं। /, 'जी, ज़रूर। ']],
+  ta: [[/^பரவாயில்லை\. /, 'நிச்சயமாக. ']],
+};
+
+export function applyTone(text: string, lang: Lang, tone: 'friendly' | 'formal'): string {
+  if (tone === 'friendly') return text;
+  return FORMAL[lang].reduce((t, [from, to]) => t.replace(from, to), text.replace(/ ?✅/g, '.'));
+}

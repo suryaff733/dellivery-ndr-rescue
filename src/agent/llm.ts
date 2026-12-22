@@ -68,12 +68,11 @@ Agent last asked: ${ctx.lastQuestion}
 Today is ${ctx.todayWeekday}.
 Customer message: "${masked.text}"`;
 
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${config.geminiModel}:generateContent`;
-  // One retry: Gemini sometimes answers 503 "high demand".
-  for (let attempt = 1; attempt <= 2; attempt++) {
+  // Rate limited (429) or "high demand" (503): waiting would keep the customer hanging, so ask the backup model at once.
+  for (const model of new Set([config.geminiModel, config.geminiFallbackModel].filter(Boolean))) {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
     const out = await callOnce(url, prompt, masked.tokens, fetchImpl);
     if (out !== 'retry') return out;
-    await new Promise((r) => setTimeout(r, 400));
   }
   return null;
 }
@@ -101,7 +100,7 @@ async function callOnce(
       signal: AbortSignal.timeout(12_000),
     });
     if (res.status === 429 || res.status >= 500) return 'retry';
-    if (!res.ok) return null;
+    if (!res.ok) return 'retry'; // e.g. 404 when a model is retired
     const body = (await res.json()) as {
       candidates?: { content?: { parts?: { text?: string }[] } }[];
       usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number };

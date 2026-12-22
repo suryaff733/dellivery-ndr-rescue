@@ -12,6 +12,8 @@ export const config = {
   tmsApiKey: process.env.TMS_API_KEY ?? '',
   geminiApiKey: process.env.GEMINI_API_KEY ?? '',
   geminiModel: process.env.GEMINI_MODEL ?? 'gemini-3.5-flash-lite',
+  // Used when the main model is rate limited (free tier: 15 calls/minute per model) or down.
+  geminiFallbackModel: process.env.GEMINI_FALLBACK_MODEL ?? 'gemini-3.1-flash-lite',
   // USD per million tokens, used only for the cost-per-rescue metric. Check current pricing.
   llmInputUsdPerM: num('LLM_INPUT_USD_PER_M', 0.3),
   llmOutputUsdPerM: num('LLM_OUTPUT_USD_PER_M', 2.5),

@@ -20,4 +20,5 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run eval
+      - run: npm run eval -- --min=300
+      - run: npm run eval -- data/hidden_style.jsonl --min=60

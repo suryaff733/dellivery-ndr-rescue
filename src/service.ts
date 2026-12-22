@@ -3,7 +3,8 @@ import { config } from './config.js';
 import type { ChatMessage, Conversation, EventType, TimelineEvent } from './agent/conversation.js';
 import { handleCustomerMessage, newConversation, openingMessage, type EngineDeps } from './agent/engine.js';
 import { understandByLlm } from './agent/llm.js';
-import { MSG } from './agent/messages.js';
+import { brandConfig } from './agent/brands.js';
+import { applyTone, MSG } from './agent/messages.js';
 import type { NewConversation, Repo } from './db/repo.js';
 import { TmsClient } from './tms/client.js';
 import type { NdrEvent } from './tms/types.js';
@@ -24,6 +25,7 @@ export interface ServiceOptions {
   tmsFactory?: (apiKey: string) => TmsClient;
   llm?: EngineDeps['llm'];
   now?: () => Date;
+  brand?: EngineDeps['brand'];
 }
 
 export class RescueService {
@@ -57,6 +59,7 @@ export class RescueService {
       llm: this.opts.llm ?? ((text, ctx) => understandByLlm(text, ctx)),
       opsContact: process.env.OPS_CONTACT ?? 'the Dellivery support desk (number on your order SMS)',
       now: () => this.now(),
+      brand: this.opts.brand,
     };
   }
 
@@ -78,12 +81,12 @@ export class RescueService {
     const items = ndrs
       .filter((n) => !skip.has(n.ndr_id))
       .map((ndr): NewConversation => {
-        const conv = newConversation(randomUUID(), ndr, source, this.now());
+        const conv = newConversation(randomUUID(), ndr, source, this.now(), this.opts.brand);
         conv.lastAgentAt = at;
         const base = { awb: conv.awb, conversationId: conv.id, at };
         return {
           conv,
-          messages: [{ conversationId: conv.id, role: 'agent', text: openingMessage(conv), at }],
+          messages: [{ conversationId: conv.id, role: 'agent', text: openingMessage(conv, this.opts.brand), at }],
           events: [
             { ...base, type: 'NDR_RECEIVED', detail: { ndrId: ndr.ndr_id, reason: ndr.reason_code, attemptedAt: ndr.attempted_at, source } },
             { ...base, type: 'MESSAGE_OUT', detail: { kind: 'opening', language: conv.language } },
@@ -110,8 +113,8 @@ export class RescueService {
 
   /** Opens a conversation for one NDR and sends the first message. */
   async startConversation(ndr: NdrEvent, tmsKey: string, source: Conversation['source']) {
-    const conv = newConversation(randomUUID(), ndr, source, this.now());
-    const first = openingMessage(conv);
+    const conv = newConversation(randomUUID(), ndr, source, this.now(), this.opts.brand);
+    const first = openingMessage(conv, this.opts.brand);
     conv.lastAgentAt = this.now().toISOString();
     await this.repo.insertConversation(conv, tmsKey);
     await this.record(conv, [{ role: 'agent', text: first }], [
@@ -189,7 +192,7 @@ export class RescueService {
         fresh.conv.remindersSent = 1;
         fresh.conv.lastAgentAt = this.now().toISOString();
         await this.repo.saveConversation(fresh.conv);
-        await this.record(fresh.conv, [{ role: 'agent', text: MSG[fresh.conv.language].reminder }], [{ type: 'REMINDER_SENT', detail: {} }]);
+        await this.record(fresh.conv, [{ role: 'agent', text: applyTone(MSG[fresh.conv.language].reminder, fresh.conv.language, (this.opts.brand ?? brandConfig)(fresh.conv.brand).tone) }], [{ type: 'REMINDER_SENT', detail: {} }]);
       });
     }
     for (const s of await this.repo.dueForHandoff(handoffCutoff)) {

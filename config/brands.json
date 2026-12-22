@@ -1,0 +1,11 @@
+{
+  "default": { "tone": "friendly", "allowed_actions": ["reattempt", "address", "prepaid", "rto"], "languages": ["en", "hinglish", "hi", "ta"] },
+  "brands": {
+    "boAt": { "tone": "friendly" },
+    "Bewakoof": { "tone": "friendly" },
+    "Snitch": { "tone": "friendly" },
+    "Plum": { "tone": "friendly" },
+    "Mamaearth": { "tone": "formal" },
+    "Wakefit": { "tone": "formal" }
+  }
+}

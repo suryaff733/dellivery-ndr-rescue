@@ -4,14 +4,16 @@ import { checkReattemptDate, todayIST } from '../lib/time.js';
 import type { Conversation, EventType, PendingAction } from './conversation.js';
 import { detectLanguage, openingLanguage, type Lang } from './lang.js';
 import type { LlmContext, LlmUsage } from './llm.js';
-import { MSG, opening } from './messages.js';
-import { isValidPincodeFormat, understandByRules, type Understanding } from './rules.js';
+import { applyTone, MSG, openingFor } from './messages.js';
+import { brandConfig, brandLanguage, type ActionType, type BrandConfig } from './brands.js';
+import { isValidPincodeFormat, startsWithYes, understandByRules, type Understanding } from './rules.js';
 import { writeOptOut, writeOutcome } from './writeback.js';
 
 export interface EngineDeps {
   tms: TmsClient;
   llm: (text: string, ctx: LlmContext) => Promise<{ result: Understanding; usage: LlmUsage } | null>;
   opsContact: string;
+  brand?: (name: string) => BrandConfig; // defaults to config/brands.json
   now?: () => Date;
 }
 
@@ -23,7 +25,7 @@ export interface Step {
 const WEEKDAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const FINAL_STATES = new Set(['opted_out', 'resolved']);
 
-export function newConversation(id: string, ndr: NdrEvent, source: Conversation['source'], now = new Date()): Conversation {
+export function newConversation(id: string, ndr: NdrEvent, source: Conversation['source'], now = new Date(), brand = brandConfig): Conversation {
   return {
     id,
     awb: ndr.awb,
@@ -32,7 +34,7 @@ export function newConversation(id: string, ndr: NdrEvent, source: Conversation[
     city: ndr.address.city,
     reason: ndr.reason_code,
     customerName: ndr.customer.name.split(' ')[0] ?? 'there',
-    language: openingLanguage(ndr.customer.preferred_language, ndr.address.city),
+    language: brandLanguage(brand(ndr.brand), openingLanguage(ndr.customer.preferred_language, ndr.address.city)),
     state: 'awaiting_reply',
     draft: {},
     pending: null,
@@ -51,8 +53,10 @@ export function newConversation(id: string, ndr: NdrEvent, source: Conversation[
   };
 }
 
-export function openingMessage(conv: Conversation): string {
-  return opening(conv.language, conv.reason, { name: conv.customerName, brand: conv.brand });
+export function openingMessage(conv: Conversation, brand = brandConfig): string {
+  const cfg = brand(conv.brand);
+  const text = openingFor(conv.language, conv.reason, { name: conv.customerName, brand: conv.brand }, cfg.allowed_actions.includes('prepaid'));
+  return applyTone(text, conv.language, cfg.tone);
 }
 
 /**
@@ -63,8 +67,9 @@ export function openingMessage(conv: Conversation): string {
 export async function handleCustomerMessage(conv: Conversation, text: string, deps: EngineDeps): Promise<Step> {
   const now = deps.now?.() ?? new Date();
   const step: Step = { replies: [], events: [] };
+  const cfg = (deps.brand ?? brandConfig)(conv.brand);
   const say = (msg: string, question: string) => {
-    step.replies.push(msg);
+    step.replies.push(applyTone(msg, conv.language, cfg.tone));
     conv.lastQuestion = question;
   };
   const ev = (type: EventType, detail: Record<string, unknown> = {}) => step.events.push({ type, detail });
@@ -77,17 +82,21 @@ export async function handleCustomerMessage(conv: Conversation, text: string, de
   if (conv.humanTakeover && understandByRules(text, { todayWeekday: 0, awaitingConfirm: false, awaitingPincode: false })?.intent !== 'stop') return step;
 
   const detected = detectLanguage(text);
-  if (detected) conv.language = detected;
+  if (detected) conv.language = brandLanguage(cfg, detected);
   const L: Lang = conv.language;
   const m = MSG[L];
 
   const todayWeekday = new Date(`${todayIST(now)}T00:00:00Z`).getUTCDay();
   let u = understandByRules(text, {
     todayWeekday,
+    today: todayIST(now),
     awaitingConfirm: conv.state === 'awaiting_confirm',
     awaitingPincode: conv.lastQuestion === 'ask_pincode',
   });
-  const partial = u?.intent === 'reattempt' && (u.dayOffset === undefined || u.slot === undefined);
+  // Day or time still missing, counting what the customer already told us ("tomorrow", then "evening").
+  const day = u?.dayOffset ?? conv.draft.dayOffset;
+  const slot = u?.slot ?? conv.draft.slot;
+  const partial = u?.intent === 'reattempt' && (day === undefined || slot === undefined);
   if (!u || partial) {
     const llm = await deps.llm(text, {
       reason: conv.reason,
@@ -100,7 +109,7 @@ export async function handleCustomerMessage(conv: Conversation, text: string, de
       conv.llmOutputTokens += llm.usage.outputTokens;
       if (partial && u && llm.result.intent === 'reattempt') {
         // Keep what the rules were sure of; let the LLM fill the gaps.
-        u = { ...u, dayOffset: u.dayOffset ?? llm.result.dayOffset, slot: u.slot ?? llm.result.slot, source: 'llm' };
+        u = { ...u, dayOffset: day ?? llm.result.dayOffset, slot: slot ?? llm.result.slot, source: 'llm' };
       } else if (!partial) {
         u = llm.result;
       }
@@ -115,6 +124,20 @@ export async function handleCustomerMessage(conv: Conversation, text: string, de
     if (conv.outcome) say(doneMessage(conv.outcome, L), 'done');
     return step;
   }
+
+  // "Yes, cancel it" after "shall we cancel?" is the answer, not a new request to confirm again.
+  if (conv.pending?.type === u.intent && u.intent !== 'address' && startsWithYes(text) && sameRequest(conv.pending, u, now)) u = { ...u, intent: 'yes' };
+
+  // The brand has not cleared the agent to do this, so a person decides.
+  const deskOnly = (action: ActionType) => {
+    if (cfg.allowed_actions.includes(action)) return false;
+    conv.state = 'handed_off';
+    conv.pending = null;
+    ev('HANDED_OFF', { reason: 'not_allowed_for_brand', action });
+    say(m.deskWillHelp(deps.opsContact), 'none');
+    return true;
+  };
+  if ((u.intent === 'reattempt' || u.intent === 'address' || u.intent === 'prepaid' || u.intent === 'rto') && deskOnly(u.intent)) return step;
 
   switch (u.intent) {
     case 'stop': {
@@ -158,6 +181,11 @@ export async function handleCustomerMessage(conv: Conversation, text: string, de
         say(m.askChange, 'ask_change');
         return step;
       }
+      // "Do you still want it?" - "No"
+      if (conv.reason === 'CUSTOMER_REFUSED' && conv.lastQuestion === 'opening') {
+        if (deskOnly('rto')) return step;
+        return propose(conv, { type: 'rto', reason: 'Customer does not want the order' }, m.confirmRto, step, say);
+      }
       say(m.unclear, 'unclear');
       return step;
     case 'address':
@@ -170,12 +198,19 @@ export async function handleCustomerMessage(conv: Conversation, text: string, de
       if (conv.unclearCount >= 3) {
         conv.state = 'handed_off';
         ev('HANDED_OFF', { reason: 'repeated_unclear' });
-        say(m.writeFailed(deps.opsContact), 'none');
+        say(m.deskWillHelp(deps.opsContact), 'none');
         return step;
       }
       say(conv.lastQuestion === 'ask_slot' ? m.askSlot(addDaysSafe(conv, now)) : m.unclear, 'unclear');
       return step;
   }
+}
+
+/** Does this message ask for exactly what is waiting to be confirmed? */
+function sameRequest(pending: PendingAction, u: Understanding, now: Date): boolean {
+  if (pending.type !== 'reattempt') return true;
+  const day = u.dayOffset === undefined ? null : checkReattemptDate(u.dayOffset, now);
+  return (!day || (day.ok && day.date === pending.date)) && (!u.slot || u.slot === pending.slot);
 }
 
 function addDaysSafe(conv: Conversation, now: Date): string {

@@ -33,18 +33,32 @@ TMS NDR feed ──poll──▶ conversation engine ──▶ customer chat (Wh
 | M5 | Ops console: list, filters, conversation view, takeover, metrics | ✅ [web/console.html](web/console.html) on `/api/ops/*` |
 | M6 | Safety: PII masking, no promises, STOP opt-out | ✅ |
 | G1 | Eval harness on 300 samples + ₹ cost per rescue | ✅ (`npm run eval`) |
-| G2 | Per-brand config | 🚧 |
+| G2 | Per-brand config | ✅ [config/brands.json](config/brands.json) |
 | Bonus | Pincode serviceability check · Hindi/Tamil script replies | ✅ |
 
 ## Eval results (`npm run eval`)
 
 Against a fake TMS that fails 15% of requests and **loses 20% of write responses after applying them**:
 
-- Outcome accuracy on the 300 sample conversations: **300/300** (all four languages, all nine outcomes)
-- Double write-backs: **0**
-- LLM calls: 0 on the samples (rules cover them), so ₹0 per rescue on this set. New phrasings fall back to Gemini; see the cost section once measured on live traffic.
+| Set | First run, rules only | First run, with Gemini | Now, rules only | Now, with Gemini |
+|---|---|---|---|---|
+| 300 samples from the pack | (rules written on these) | | 300/300 | |
+| [hidden_style](data/hidden_style.jsonl): 60 harder chats | 14/60 | 22/60 * | 60/60 | 60/60 |
+| [blind_style](data/blind_style.jsonl): 40 chats written after the rules were fixed | 21/40 | **38/40 (95%)** | 22/40 | 39/40 |
 
-> Honest note: the rules were written while looking at these samples, so this score is optimistic. The Gemini fallback is there for phrasings the rules have not seen.
+**The number to trust is 38/40**: the first run on chats the agent had never been adjusted for. The other scores were measured on chats we had already looked at. Both extra sets were written with an AI assistant, not taken from real customers.
+
+\* 25 of 42 Gemini calls were refused in that run: the free tier allows 15 calls a minute per model. The agent now asks a second model (`GEMINI_FALLBACK_MODEL`) at once when the first is limited or down.
+
+- **Double write-backs: 0** in every run.
+- When neither the rules nor Gemini can help, the agent asks again and hands over after three tries. In the rules-only blind run, none of the 18 misses wrote anything wrong to the TMS.
+- **Cost:** about ₹0.013 of Gemini per rescued shipment on the blind set, where 26% of messages needed it (limit from the client: ₹10). Prices are set in `src/config.ts`.
+
+Run them with `npm run eval -- data/blind_style.jsonl --verbose`, adding `--llm` to use Gemini.
+
+## Per-brand settings
+
+[config/brands.json](config/brands.json) sets each brand's tone (friendly or formal), the actions the agent may take by itself, and the reply languages. An action a brand has not allowed goes to the desk with no write to the TMS. STOP works for every brand. The file is checked at start, so a typo stops the deploy. The client has not told us any brand's rules yet, so every brand allows everything and the tones are examples.
 
 ## Required test hooks
 
