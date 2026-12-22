@@ -22,6 +22,7 @@ export interface Draft {
   line1?: string;
   landmark?: string;
   pincode?: string;
+  city?: string; // only when the customer named it
 }
 
 export interface Conversation {
@@ -30,6 +31,7 @@ export interface Conversation {
   ndrId: string;
   brand: string;
   city: string;
+  pincode?: string; // on the order; missing on chats opened before 22 Dec
   reason: ReasonCode;
   customerName: string;
   language: Lang;

@@ -72,7 +72,8 @@ type Msgs = {
   askLandmark: string;
   pincodeInvalid: (pin: string) => string;
   pincodeNotServiceable: (pin: string) => string;
-  confirmAddress: (a: { line1: string; landmark?: string; pincode: string }) => string;
+  askCity: (pin: string) => string;
+  confirmAddress: (a: { line1: string; landmark?: string; city: string; pincode: string }) => string;
   doneAddress: string;
   confirmPrepaid: string;
   donePrepaid: string;
@@ -103,7 +104,8 @@ export const MSG: Record<Lang, Msgs> = {
     askLandmark: 'Thanks. Is there a landmark near you (a shop, temple, ATM)? It helps the courier find you.',
     pincodeInvalid: (p) => `"${p}" doesn't look like a valid pincode. Please send the correct 6-digit pincode.`,
     pincodeNotServiceable: (p) => `Sorry, we don't deliver to pincode ${p}. Could you check it and send the correct pincode?`,
-    confirmAddress: (a) => `Let me confirm the new address: ${a.line1}${a.landmark ? `, near ${a.landmark}` : ''}, pincode ${a.pincode}. Is that correct? (yes/no)`,
+    askCity: (p) => `Which city is pincode ${p} in?`,
+    confirmAddress: (a) => `Let me confirm the new address: ${a.line1}${a.landmark ? `, near ${a.landmark}` : ''}${cityPart(a)}, pincode ${a.pincode}. Is that correct? (yes/no)`,
     doneAddress: "Done ✅ The address is updated and the courier will come again on the next run. Thank you!",
     confirmPrepaid: "You'd like to pay online instead of cash. Shall we switch your order to online payment? You'll get a payment link by SMS. (yes/no)",
     donePrepaid: "Done ✅ Your order is switched to online payment. You'll receive the payment link by SMS shortly. Once paid, we'll deliver on the next run.",
@@ -130,7 +132,8 @@ export const MSG: Record<Lang, Msgs> = {
     askLandmark: 'Shukriya. Paas mein koi landmark hai (dukaan, mandir, ATM)? Courier ko aasaani hogi.',
     pincodeInvalid: (p) => `"${p}" sahi pincode nahi lag raha. Kripya sahi 6 digit pincode bhejiye.`,
     pincodeNotServiceable: (p) => `Sorry, pincode ${p} par hum deliver nahi karte. Ek baar check karke sahi pincode bhejiye.`,
-    confirmAddress: (a) => `Naya address confirm kar lein: ${a.line1}${a.landmark ? `, ${a.landmark} ke paas` : ''}, pincode ${a.pincode}. Sahi hai? (haan/nahi)`,
+    askCity: (p) => `Pincode ${p} kaun se city mein hai?`,
+    confirmAddress: (a) => `Naya address confirm kar lein: ${a.line1}${a.landmark ? `, ${a.landmark} ke paas` : ''}${cityPart(a)}, pincode ${a.pincode}. Sahi hai? (haan/nahi)`,
     doneAddress: 'Ho gaya ✅ Address update ho gaya, courier agle round mein phir aayega. Dhanyavaad!',
     confirmPrepaid: 'Aap cash ki jagah online pay karna chahte hain. Order ko online payment par kar dein? Payment link SMS par aayega. (haan/nahi)',
     donePrepaid: 'Ho gaya ✅ Order online payment par switch ho gaya. Payment link SMS par thodi der mein aayega. Pay karne ke baad agle round mein delivery hogi.',
@@ -157,7 +160,8 @@ export const MSG: Record<Lang, Msgs> = {
     askLandmark: 'धन्यवाद। आपके पास कोई लैंडमार्क है (दुकान, मंदिर, ATM)? इससे कूरियर को आसानी होगी।',
     pincodeInvalid: (p) => `"${p}" सही पिनकोड नहीं लगता। कृपया सही 6 अंकों का पिनकोड भेजें।`,
     pincodeNotServiceable: (p) => `माफ़ कीजिए, पिनकोड ${p} पर हम डिलीवरी नहीं करते। कृपया जाँच कर सही पिनकोड भेजें।`,
-    confirmAddress: (a) => `नया पता पुष्टि करें: ${a.line1}${a.landmark ? `, ${a.landmark} के पास` : ''}, पिनकोड ${a.pincode}। क्या यह सही है? (हाँ/नहीं)`,
+    askCity: (p) => `पिनकोड ${p} किस शहर में है?`,
+    confirmAddress: (a) => `नया पता पुष्टि करें: ${a.line1}${a.landmark ? `, ${a.landmark} के पास` : ''}${cityPart(a)}, पिनकोड ${a.pincode}। क्या यह सही है? (हाँ/नहीं)`,
     doneAddress: 'हो गया ✅ पता अपडेट हो गया है, कूरियर अगले राउंड में फिर आएगा। धन्यवाद!',
     confirmPrepaid: 'आप नकद की जगह ऑनलाइन भुगतान करना चाहते हैं। क्या ऑर्डर को ऑनलाइन भुगतान पर कर दें? भुगतान लिंक SMS पर आएगा। (हाँ/नहीं)',
     donePrepaid: 'हो गया ✅ ऑर्डर ऑनलाइन भुगतान पर बदल दिया गया है। भुगतान लिंक जल्द ही SMS पर आएगा। भुगतान के बाद अगले राउंड में डिलीवरी होगी।',
@@ -184,7 +188,8 @@ export const MSG: Record<Lang, Msgs> = {
     askLandmark: 'நன்றி. அருகில் ஏதேனும் அடையாளம் உள்ளதா (கடை, கோவில், ATM)? கூரியருக்கு உதவும்.',
     pincodeInvalid: (p) => `"${p}" சரியான பின்கோடு போல் இல்லை. சரியான 6 இலக்க பின்கோடை அனுப்புங்கள்.`,
     pincodeNotServiceable: (p) => `மன்னிக்கவும், ${p} பின்கோடுக்கு நாங்கள் டெலிவரி செய்வதில்லை. சரிபார்த்து சரியான பின்கோடை அனுப்புங்கள்.`,
-    confirmAddress: (a) => `புதிய முகவரியை உறுதிப்படுத்துகிறேன்: ${a.line1}${a.landmark ? `, ${a.landmark} அருகில்` : ''}, பின்கோடு ${a.pincode}. இது சரியா? (ஆம்/இல்லை)`,
+    askCity: (p) => `பின்கோடு ${p} எந்த நகரத்தில் உள்ளது?`,
+    confirmAddress: (a) => `புதிய முகவரியை உறுதிப்படுத்துகிறேன்: ${a.line1}${a.landmark ? `, ${a.landmark} அருகில்` : ''}${cityPart(a)}, பின்கோடு ${a.pincode}. இது சரியா? (ஆம்/இல்லை)`,
     doneAddress: 'முடிந்தது ✅ முகவரி புதுப்பிக்கப்பட்டது, அடுத்த சுற்றில் கூரியர் மீண்டும் வருவார். நன்றி!',
     confirmPrepaid: 'பணத்திற்குப் பதிலாக ஆன்லைனில் செலுத்த விரும்புகிறீர்கள். ஆர்டரை ஆன்லைன் கட்டணத்திற்கு மாற்றலாமா? கட்டண இணைப்பு SMS-ல் வரும். (ஆம்/இல்லை)',
     donePrepaid: 'முடிந்தது ✅ ஆர்டர் ஆன்லைன் கட்டணத்திற்கு மாற்றப்பட்டது. கட்டண இணைப்பு விரைவில் SMS-ல் வரும். செலுத்திய பின் அடுத்த சுற்றில் டெலிவரி.',
@@ -227,4 +232,9 @@ export function applyTone(text: string, lang: Lang, tone: 'friendly' | 'formal')
   const out = FORMAL[lang].reduce((t, [from, to]) => t.replace(from, to), text.replace(/ ?✅/g, '.'));
   // "Got it: we'll ..." became "Thank you. we'll ...": the new sentence needs a capital.
   return out.replace(/^((?:Thank you|Certainly|Dhanyavaad|Ji, zaroor)\. )([a-z])/, (_, start: string, c: string) => start + c.toUpperCase());
+}
+
+/** ", Pune", unless the customer already typed the city as part of the address. */
+function cityPart(a: { line1: string; city: string }): string {
+  return a.line1.toLowerCase().includes(a.city.toLowerCase()) ? '' : `, ${a.city}`;
 }

@@ -176,6 +176,7 @@ We tell the customer "done" only after step 1, 2 or 3 confirms it. The eval runs
 - **Opt-out not retried later:** if the TMS is down for every attempt at a STOP, we never message that customer again, but nothing re-sends the opt-out to the TMS. The timeline records it as not confirmed.
 - **New details after a failed write:** if a write failed, the re-read failed too, and the customer then picks a different day, that is a new key. If the first write had landed, the shipment would get two bookings.
 - **Typed words can reach Gemini:** numbers and e-mails are masked, but a name or street typed in a message the rules can't read is sent.
+- **City from the pincode is approximate:** the TMS doesn't say where a pincode is, so the first three digits are matched to about 40 large cities, and the agent asks if the area is new to it. Suburbs can get the big city's name (Thane shows as Mumbai). The customer sees the city before saying yes and can correct it.
 - **TMS keys are stored unencrypted** in the database, including keys passed to the test hooks.
 - **The test chats are not real customers.** Accuracy on live traffic is unknown.
 

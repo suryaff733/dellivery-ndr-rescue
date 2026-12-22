@@ -6,6 +6,7 @@ import { detectLanguage, openingLanguage, type Lang } from './lang.js';
 import type { LlmContext, LlmUsage } from './llm.js';
 import { applyTone, MSG, openingFor } from './messages.js';
 import { brandConfig, brandLanguage, type ActionType, type BrandConfig } from './brands.js';
+import { cityForPincode, cityReply, findCity } from './city.js';
 import { asciiDigits } from './pii.js';
 import { isValidPincodeFormat, startsWithYes, understandByRules, type Understanding } from './rules.js';
 import { writeOptOut, writeOutcome } from './writeback.js';
@@ -33,6 +34,7 @@ export function newConversation(id: string, ndr: NdrEvent, source: Conversation[
     ndrId: ndr.ndr_id,
     brand: ndr.brand,
     city: ndr.address.city,
+    pincode: ndr.address.pincode,
     reason: ndr.reason_code,
     customerName: ndr.customer.name.split(' ')[0] ?? 'there',
     language: brandLanguage(brand(ndr.brand), openingLanguage(ndr.customer.preferred_language, ndr.address.city)),
@@ -83,7 +85,8 @@ export async function handleCustomerMessage(conv: Conversation, rawText: string,
   if (conv.state === 'opted_out') return step;
   if (conv.humanTakeover && understandByRules(text, { todayWeekday: 0, awaitingConfirm: false, awaitingPincode: false })?.intent !== 'stop') return step;
 
-  const detected = detectLanguage(text);
+  // A bare city name ("Nagpur") says nothing about the language.
+  const detected = conv.lastQuestion === 'ask_city' ? null : detectLanguage(text);
   if (detected) conv.language = brandLanguage(cfg, detected);
   const L: Lang = conv.language;
   const m = MSG[L];
@@ -95,6 +98,14 @@ export async function handleCustomerMessage(conv: Conversation, rawText: string,
     awaitingConfirm: conv.state === 'awaiting_confirm',
     awaitingPincode: conv.lastQuestion === 'ask_pincode',
   });
+  // The city: the answer to our question, or a correction of the address we read back.
+  if (conv.draft.line1 && conv.draft.pincode && (!u || u.intent === 'no' || (u.intent === 'address' && !u.pincode))) {
+    const city = conv.lastQuestion === 'ask_city' && !u ? cityReply(text) : ['ask_city', 'confirm_address', 'ask_change'].includes(conv.lastQuestion) ? findCity(text) : undefined;
+    if (city) {
+      conv.draft.city = city;
+      u = { intent: 'address', source: 'rules' };
+    }
+  }
   // Day or time still missing, counting what the customer already told us ("tomorrow", then "evening").
   const day = u?.dayOffset ?? conv.draft.dayOffset;
   const slot = u?.slot ?? conv.draft.slot;
@@ -168,6 +179,10 @@ export async function handleCustomerMessage(conv: Conversation, rawText: string,
       return propose(conv, { type: 'prepaid' }, m.confirmPrepaid, step, say);
     case 'yes':
       if (conv.pending) return execute(conv, deps, step, say, ev);
+      if (conv.lastQuestion === 'ask_city') {
+        say(m.askCity(conv.draft.pincode ?? ''), 'ask_city');
+        return step;
+      }
       // We are waiting for an address or pincode: "yes" doesn't answer that, so ask again.
       if (conv.lastQuestion === 'ask_pincode' || conv.lastQuestion === 'ask_address') {
         say(m.askAddress, conv.lastQuestion);
@@ -265,7 +280,10 @@ async function handleAddress(
   // A bare pincode reply corrects the address we are already building.
   if (u.line1) conv.draft.line1 = u.line1;
   if (u.landmark) conv.draft.landmark = u.landmark;
-  if (u.pincode) conv.draft.pincode = u.pincode;
+  if (u.pincode) {
+    if (u.pincode !== conv.draft.pincode) conv.draft.city = undefined;
+    conv.draft.pincode = u.pincode;
+  }
   if (conv.pending?.type === 'address' && !u.line1) {
     conv.draft.line1 ??= conv.pending.address.line1;
     conv.draft.landmark ??= conv.pending.address.landmark;
@@ -298,7 +316,14 @@ async function handleAddress(
     // Could not check right now; the TMS will still reject an unserviceable pincode on write.
     ev('PINCODE_CHECKED', { pincode: pin, error: true });
   }
-  const address = { line1: conv.draft.line1, landmark: conv.draft.landmark ?? '', city: conv.city, pincode: pin };
+  const city = conv.draft.city ?? cityForPincode(pin, conv);
+  if (!city) {
+    conv.state = 'collecting';
+    conv.pending = null;
+    say(m.askCity(pin), 'ask_city');
+    return step;
+  }
+  const address = { line1: conv.draft.line1, landmark: conv.draft.landmark ?? '', city, pincode: pin };
   return propose(conv, { type: 'address', address }, m.confirmAddress(address), step, say);
 }
 

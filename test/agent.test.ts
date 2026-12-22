@@ -135,6 +135,47 @@ describe('conversation agent', () => {
   });
 });
 
+describe('city of a new address', () => {
+  const saved = (f: FakeTms, awb: string) => f.shipments.get(awb)!.address.city;
+  it('uses the city of the new pincode and shows it before the yes', async () => {
+    const { start, fake } = setup(); // the order is for Mumbai
+    const { ndr, say } = await start('ADDRESS_ISSUE');
+    assert.match((await say('Flat 12B, Lakeview Residency, near Forum Mall, 560034'))[0], /Bengaluru, pincode 560034/);
+    await say('yes');
+    assert.equal(saved(fake, ndr.awb), 'Bengaluru');
+  });
+  it('keeps the city on the order when the area is the same', async () => {
+    const { start } = setup();
+    const { say } = await start('ADDRESS_ISSUE');
+    assert.match((await say('Flat 4, Sea Breeze, Yari Road, 400053'))[0], /Mumbai, pincode 400053/);
+  });
+  it('asks when it does not know the area, then saves the answer', async () => {
+    const { start, fake } = setup();
+    const { ndr, say } = await start('ADDRESS_ISSUE');
+    assert.match((await say('Makaan 18, Gali 4, Station Road, 854301'))[0], /city.*854301|854301.*city/);
+    assert.match((await say('yes'))[0], /city/);
+    assert.match((await say('purnia'))[0], /Purnia, pincode 854301/);
+    await say('yes');
+    assert.equal(saved(fake, ndr.awb), 'Purnia');
+  });
+  it('lets the customer correct the city', async () => {
+    const { start, fake } = setup();
+    const { ndr, say } = await start('ADDRESS_ISSUE');
+    await say('Flat 12B, Lakeview Residency, near Forum Mall, 560034');
+    assert.match((await say('No, city is Hosur'))[0], /Hosur, pincode 560034/);
+    await say('yes');
+    assert.equal(saved(fake, ndr.awb), 'Hosur');
+  });
+  it('a plain "no" still asks what to change', async () => {
+    const { start, fake } = setup();
+    const { ndr, say } = await start('ADDRESS_ISSUE');
+    await say('Flat 12B, Lakeview Residency, near Forum Mall, 560034');
+    assert.match((await say('no'))[0], /What should we change/);
+    await say('city is wrong');
+    assert.equal(fake.writesFor(ndr.awb).length, 0);
+  });
+});
+
 describe('privacy', () => {
   it('masks every number before text can reach the LLM, and restores it locally', () => {
     const m = maskPii('call me on 9876543210, flat 302, pin 560038');
