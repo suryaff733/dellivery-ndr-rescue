@@ -7,37 +7,46 @@ How to use, each day (about 1 to 2 hours):
 3. When it finishes, read the summary and open the changed files in the GitHub app. Ask "explain X like I'm new" for anything unclear: you must be able to explain every line in the walkthrough.
 4. Ask it to merge to `main`. Render redeploys the API and Vercel redeploys the website automatically (2-4 min). Then check:
    - https://dellivery-ndr-rescue-b44u.onrender.com/health says `"ok":true` and `"db":"postgres"`.
-   - https://dellivery-ndr-rescue-lemon.vercel.app opens, says "API online", and a chat works.
+   - https://dellivery-ndr-rescue-lemon.vercel.app opens, says "Live", and a chat works.
 5. Check the GitHub Actions tab shows a green tick for the "Test" run.
 
 Rules for every day: keep the endpoints `/api/eval/conversations` and `/api/eval/conversations/{id}/messages` exactly as they are; `npm test` and `npm run eval` must still pass; never commit `.env` or any key.
 
 ---
 
-## Wed 23 Dec: NDR poller + ops API
+The first plan (poller, console, brand settings, docs) was finished early, on 22 Dec. These are the real gaps still open.
 
-Done early, on 22 Dec (poller, webhook, `/api/ops/*`, metrics, tests). Go straight to the next task.
+## Wed 23 Dec: test the Telegram bot
 
-## Thu 24 Dec: ops console + customer chat UI
+Send `/start` to @DelliveryRescueBot and book a delivery using only the buttons. Then try your own words in two languages. For anything wrong:
 
-Done early, on 22 Dec: https://dellivery-ndr-rescue-lemon.vercel.app/console (login: admin / admin, shown on the page). Go straight to the next task.
+> In the Telegram bot I wrote "..." and it answered "...". It should have ... Fix it, add a test, and run all checks.
 
-## Fri 25 Dec: per-brand config + harder eval
+## Thu 24 Dec: delete old chats
 
-Done early, on 22 Dec (`config/brands.json`, `data/hidden_style.jsonl`, `data/blind_style.jsonl`, scores in README). Go straight to the next task.
+Chats are kept forever today, which is a privacy gap.
 
-## Sat 26 Dec: docs
+> Delete the messages of finished chats automatically after a set number of days (setting, default 90). Keep the outcome and timeline for metrics. Never touch open chats. Add tests and update ARCHITECTURE.md.
 
-Done early, on 22 Dec (`ARCHITECTURE.md`, README). Go straight to the final check.
+## Fri 25 Dec: a friend's test
 
-## Sun 27 Dec: final check + submit (by afternoon)
+Give the live link to someone who has not seen it, and don't help them. Note where they stop or get confused.
 
-> Open https://dellivery-ndr-rescue-lemon.vercel.app in an incognito window. Run one full conversation per outcome (re-attempt, address, prepaid, return, STOP), and watch each one in the console. Then submit on the India AI Open page: GitHub link, live link (the Vercel one), and 3 lines.
+> A first-time user got stuck here: "..." Fix the cause, add a test, and run all checks.
 
-Suggested 3 lines:
-1. WhatsApp-style AI agent that rescues failed COD deliveries in English, Hinglish, Hindi and Tamil, and writes the outcome to the TMS exactly once.
-2. Rules handle known phrasings for free; Gemini (masked, no PII) is a fallback classifier; code validates and the customer confirms before any write.
-3. Idempotency keys + reconcile-after-lost-response give 0 double bookings under 15% errors and 20% lost responses; ops console with takeover and ₹ cost per rescue.
+## Sat 26 Dec: final check + submit (by evening)
+
+> Check that README.md and ARCHITECTURE.md match the code, and that every link works. Run all checks.
+
+Then open the live link in an incognito window, run one chat per outcome (re-attempt, address, prepaid, return, STOP), and submit on the India AI Open page: GitHub link, live link (the Vercel one), and these 3 lines:
+
+An AI agent that rescues failed COD deliveries: it chats with the customer in English, Hinglish, Hindi or Tamil, agrees a new slot, address fix, online payment or return, and writes it to the TMS once.
+
+Built in TypeScript (Fastify, Postgres): rules first, Gemini only for unclear messages with numbers masked, code makes every decision, and idempotency keys prevent double bookings when the TMS fails. Includes an ops console and Telegram bot.
+
+Next: WhatsApp Business, real customer chats for testing, and private logins for the desk.
+
+Sun 27 Dec, 11:59 PM is the deadline: keep it as the spare day.
 
 ## After the trip, before 20 Jan: move the database to Neon
 
