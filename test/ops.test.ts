@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import Fastify from 'fastify';
 import { MemoryRepo } from '../src/db/repo.js';
 import { FakeTms } from '../src/eval/fakeTms.js';
+import { registerDemoRoutes } from '../src/demo.js';
 import { NdrPoller, registerWebhook } from '../src/intake.js';
 import { computeMetrics, registerOpsRoutes, signToken, verifyToken } from '../src/ops.js';
 import { RescueService } from '../src/service.js';
@@ -80,6 +81,14 @@ describe('intake', () => {
     assert.equal(conv.id, first.id);
     assert.equal(messages.length, 1);
     assert.equal((await repo.getConversation(conv.id))!.conv.source, 'sandbox');
+    const app = Fastify();
+    registerDemoRoutes(app, service);
+    await service.setTakeover(conv.id, true);
+    await service.humanSend(conv.id, 'Ritu here');
+    const seen = await app.inject({ method: 'GET', url: `/api/demo/conversations/${conv.id}/messages` });
+    assert.deepEqual(seen.json().messages.at(-1), { role: 'human', text: 'Ritu here' });
+    const [other] = await service.startNew([ndr(2)], 'k', 'poller');
+    assert.equal((await app.inject({ method: 'GET', url: `/api/demo/conversations/${other.id}/messages` })).statusCode, 404);
   });
 });
 
@@ -117,12 +126,17 @@ describe('ops api', () => {
   });
 
   it('lists with filters and never returns the TMS key', async () => {
-    const { get, conv } = await ops();
+    const { get, conv, service } = await ops();
     const all = await get('/api/ops/conversations');
     assert.equal(all.json().conversations.length, 1);
     assert.equal((await get('/api/ops/conversations?state=resolved')).json().conversations.length, 0);
+    assert.equal((await get('/api/ops/conversations?awb=AWB1')).json().conversations.length, 1);
+    assert.equal((await get('/api/ops/conversations?awb=NOPE')).json().conversations.length, 0);
+    assert.equal((await get('/api/ops/conversations?replied=true')).json().conversations.length, 0);
+    await service.receiveMessage(conv.id, 'hello');
+    assert.equal((await get('/api/ops/conversations?replied=true')).json().conversations.length, 1);
     const one = await get(`/api/ops/conversations/${conv.id}`);
-    assert.equal(one.json().messages.length, 1);
+    assert.equal(one.json().messages[0].role, 'agent');
     assert.equal(one.json().timeline[0].type, 'NDR_RECEIVED');
     assert.doesNotMatch(all.body + one.body, /tms-key-value/);
   });

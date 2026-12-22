@@ -61,6 +61,12 @@ export function registerDemoRoutes(app: FastifyInstance, service: RescueService)
     return { messages: res.messages.map((t) => ({ text: t })), state: res.conv.state };
   });
 
+  /** The chat so far. The page polls this to show messages from the desk; it reads only our database, not the TMS. */
+  app.get<{ Params: { id: string } }>('/api/demo/conversations/:id/messages', async (req, reply) => {
+    if (!(await sandboxConv(req.params.id))) return reply.code(404).send({ error: 'conversation not found' });
+    return { messages: (await service.repo.getMessages(req.params.id)).map(({ role, text }) => ({ role, text })) };
+  });
+
   /** Conversation state plus what the TMS now shows for the shipment (no address lines, no name). */
   app.get<{ Params: { id: string } }>('/api/demo/conversations/:id', async (req, reply) => {
     const s = await sandboxConv(req.params.id);

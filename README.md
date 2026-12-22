@@ -5,6 +5,7 @@ An AI agent that rescues failed cash-on-delivery shipments (NDRs) for Dellivery:
 > India AI Open 2026, Round 2, Forward Deployed Engineer · Build.
 >
 > **Live demo (try it):** https://dellivery-ndr-rescue-lemon.vercel.app
+> **Ops console:** https://dellivery-ndr-rescue-lemon.vercel.app/console (login needed)
 > **API:** https://dellivery-ndr-rescue-b44u.onrender.com (health check: `/health`)
 
 ## How it works (short)
@@ -28,8 +29,8 @@ TMS NDR feed ──poll──▶ conversation engine ──▶ customer chat (Wh
 | M1 | Discovery note ([docs/discovery.md](docs/discovery.md)) | ✅ |
 | M2 | TMS client: retries + backoff, rate limit, pagination, idempotent writes | ✅ tested |
 | M3 | Conversation agent: per-reason flow, language match, confirm-back, one reminder, polite close | ✅ |
-| M4 | Write-back + per-shipment timeline | ✅ write-back + timeline storage; timeline view in console 🚧 |
-| M5 | Ops console: list, filters, conversation view, takeover, metrics | API ✅ (`/api/ops/*`, `src/ops.ts`); web page 🚧 |
+| M4 | Write-back + per-shipment timeline | ✅ timeline shown in the console |
+| M5 | Ops console: list, filters, conversation view, takeover, metrics | ✅ [web/console.html](web/console.html) on `/api/ops/*` |
 | M6 | Safety: PII masking, no promises, STOP opt-out | ✅ |
 | G1 | Eval harness on 300 samples + ₹ cost per rescue | ✅ (`npm run eval`) |
 | G2 | Per-brand config | 🚧 |

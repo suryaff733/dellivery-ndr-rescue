@@ -2,7 +2,7 @@
   const API = (window.API_BASE || '').replace(/\/$/, '');
   const $ = (id) => document.getElementById(id);
   const chat = $('chat'), chips = $('chips'), text = $('text'), sendBtn = $('sendBtn'), startBtn = $('startBtn');
-  let convId = null, busy = false;
+  let convId = null, busy = false, turn = 0, shown = '';
 
   const REASON_LABEL = {
     CUSTOMER_NOT_REACHABLE: 'Customer not reachable', ADDRESS_ISSUE: 'Address issue', COD_NOT_READY: 'Cash not ready',
@@ -86,10 +86,28 @@
     } catch { /* keep the last view */ }
   }
 
+  // Pick up messages the customer didn't trigger: a person at the desk, or a reminder.
+  async function poll() {
+    if (!convId || busy || document.hidden) return;
+    const id = convId, at = turn;
+    try {
+      const { messages } = await api(`/api/demo/conversations/${id}/messages`);
+      const key = JSON.stringify(messages);
+      if (id !== convId || busy || at !== turn || key === shown) return; // something was sent meanwhile
+      const isNew = shown && messages.at(-1)?.role !== 'customer';
+      shown = key;
+      chat.innerHTML = '';
+      messages.forEach((m) => bubble(m.role, m.text));
+      if (isNew) refresh();
+    } catch { /* try again next time */ }
+  }
+  setInterval(poll, 4000);
+
   async function send(t) {
     t = (t ?? text.value).trim();
     if (!t || !convId || busy) return;
     text.value = '';
+    turn++;
     bubble('customer', t);
     setBusy(true); typing(true);
     try {
@@ -109,7 +127,7 @@
     const reason = $('reason').value, language = $('language').value;
     startBtn.disabled = true; startBtn.textContent = 'Starting…';
     const slow = setTimeout(() => ($('coldHint').hidden = false), 4000);
-    chat.innerHTML = ''; convId = null; setBusy(true); typing(true);
+    chat.innerHTML = ''; convId = null; shown = ''; setBusy(true); typing(true);
     try {
       const r = await api('/api/demo/start', { method: 'POST', body: JSON.stringify({ reason, language }) });
       convId = r.conversation_id;

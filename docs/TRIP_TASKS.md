@@ -20,7 +20,7 @@ Done early, on 22 Dec (poller, webhook, `/api/ops/*`, metrics, tests). Go straig
 
 ## Thu 24 Dec: ops console + customer chat UI
 
-> The website lives in `web/` (static HTML/CSS/JS, no build step) and is hosted on Vercel; it calls the API at `window.API_BASE` from web/config.js. The customer demo chat already exists in web/index.html. Add `web/console.html` (+ console.js, reusing style.css) for the NDR desk, using the `/api/ops/*` routes: login form (keep the token in sessionStorage), live list of conversations with filters and auto-refresh every 5 s, a conversation view with the chat and the per-shipment timeline, Take over / Release buttons, a send box for the human agent, and a metrics bar (contacted, resolved, rescued %, median time to resolve, ₹ per rescue). Add a "Console" link in the header of index.html. Mobile-friendly; same look as index.html. Test it against the live API after Render redeploys. Commit.
+Done early, on 22 Dec: https://dellivery-ndr-rescue-lemon.vercel.app/console (login: OPS_USER / OPS_PASSWORD in Render → Environment). Go straight to the next task.
 
 ## Fri 25 Dec: per-brand config + harder eval
 

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>Dellivery NDR Rescue · ops console</title>
+  <link rel="stylesheet" href="style.css" />
+  <link rel="stylesheet" href="console.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo">D</span> Dellivery <b>Ops console</b></div>
+    <nav><a href="index.html">Customer demo</a> <button id="logout" class="link" hidden>Log out</button></nav>
+  </header>
+
+  <form id="login" class="login" hidden>
+    <h1>Desk login</h1>
+    <label>User <input id="user" autocomplete="username" required /></label>
+    <label>Password <input id="password" type="password" autocomplete="current-password" required /></label>
+    <button class="primary" id="loginBtn">Log in</button>
+    <p class="error" id="loginError" role="alert"></p>
+  </form>
+
+  <main id="app" class="ops" hidden>
+    <section class="metrics" id="metrics" aria-label="Metrics"></section>
+
+    <form class="filters" id="filters">
+      <label>Show
+        <select id="fView"><option value="replied">Customer replied</option><option value="all">Everyone contacted</option></select>
+      </label>
+      <label>State <select id="fState"><option value="">Any</option></select></label>
+      <label>Reason <select id="fReason"><option value="">Any</option></select></label>
+      <label>Language <select id="fLanguage"><option value="">Any</option></select></label>
+      <label>AWB <input id="fAwb" placeholder="Exact AWB" autocomplete="off" /></label>
+      <span class="status" id="status" role="status"></span>
+    </form>
+
+    <div class="desk" id="desk">
+      <ul class="list" id="list" aria-label="Conversations"></ul>
+      <section class="detail" id="detail" aria-label="Conversation">
+        <p class="blank" id="blank">Pick a conversation to read it.</p>
+        <div id="conv" class="conv" hidden>
+          <div class="conv-head">
+            <button class="link back" id="back">← List</button>
+            <div class="conv-title"><b id="cTitle"></b><span class="sub" id="cSub"></span></div>
+            <button class="primary" id="takeover"></button>
+          </div>
+          <div class="conv-body">
+            <div class="thread">
+              <div class="chat" id="chat"></div>
+              <form class="composer" id="composer">
+                <input id="text" autocomplete="off" maxlength="1000" aria-label="Message to the customer" />
+                <button id="send" aria-label="Send">➤</button>
+              </form>
+              <p class="error" id="sendError" role="alert"></p>
+            </div>
+            <aside class="history"><h3>Shipment timeline</h3><ol id="timeline" class="timeline"></ol></aside>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <script src="config.js"></script>
+  <script src="console.js"></script>
+</body>
+</html>

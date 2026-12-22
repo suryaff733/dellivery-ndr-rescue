@@ -8,6 +8,8 @@ export interface ConversationFilter {
   brand?: string;
   language?: string;
   source?: string;
+  awb?: string;
+  replied?: boolean; // only chats where the customer has written back
   limit?: number;
 }
 
@@ -174,12 +176,13 @@ export class PgRepo implements Repo {
   async listConversations(f: ConversationFilter) {
     const where: string[] = [];
     const args: unknown[] = [];
-    for (const [col, val] of [['state', f.state], ['reason_code', f.reason], ['brand', f.brand], ['language', f.language], ['source', f.source]] as const) {
+    for (const [col, val] of [['state', f.state], ['reason_code', f.reason], ['brand', f.brand], ['language', f.language], ['source', f.source], ['awb', f.awb]] as const) {
       if (val) {
         args.push(val);
         where.push(`${col}=$${args.length}`);
       }
     }
+    if (f.replied) where.push(`data->>'lastCustomerAt' IS NOT NULL`);
     args.push(f.limit ?? 200);
     const r = await this.pool.query(
       `SELECT data FROM conversations ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY updated_at DESC LIMIT $${args.length}`,
@@ -263,7 +266,7 @@ export class MemoryRepo implements Repo {
   async listConversations(f: ConversationFilter) {
     return [...this.convs.values()]
       .map((s) => s.conv)
-      .filter((c) => (!f.state || c.state === f.state) && (!f.reason || c.reason === f.reason) && (!f.brand || c.brand === f.brand) && (!f.language || c.language === f.language) && (!f.source || c.source === f.source))
+      .filter((c) => (!f.state || c.state === f.state) && (!f.reason || c.reason === f.reason) && (!f.brand || c.brand === f.brand) && (!f.language || c.language === f.language) && (!f.source || c.source === f.source) && (!f.awb || c.awb === f.awb) && (!f.replied || c.lastCustomerAt !== null))
       .slice(0, f.limit ?? 200);
   }
   async getMessages(id: string) {

@@ -88,7 +88,7 @@ const summary = (c: Conversation) => ({
   resolved_at: c.resolvedAt,
 });
 
-type ListQuery = { state?: string; reason?: string; brand?: string; language?: string; source?: string; limit?: string };
+type ListQuery = { state?: string; reason?: string; brand?: string; language?: string; source?: string; awb?: string; replied?: string; limit?: string };
 
 export function registerOpsRoutes(
   app: FastifyInstance,
@@ -117,9 +117,9 @@ export function registerOpsRoutes(
     });
 
     ops.get<{ Querystring: ListQuery }>('/api/ops/conversations', async (req) => {
-      const { state, reason, brand, language, source } = req.query;
+      const { state, reason, brand, language, source, awb } = req.query;
       const limit = Math.min(Math.max(Math.trunc(Number(req.query.limit)) || 100, 1), 500);
-      const list = await service.repo.listConversations({ state, reason, brand, language, source, limit });
+      const list = await service.repo.listConversations({ state, reason, brand, language, source, awb, replied: req.query.replied === 'true', limit });
       return { conversations: list.map(summary) };
     });
 
