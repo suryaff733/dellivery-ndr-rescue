@@ -13,9 +13,10 @@
     TMS_WRITE_FAILED: 'TMS update failed', PINCODE_CHECKED: 'Pincode checked', REMINDER_SENT: 'Reminder sent', HANDED_OFF: 'Handed to the desk',
     HUMAN_TAKEOVER: 'Person took over', HUMAN_RELEASED: 'Handed back to the bot', OPTED_OUT: 'Customer opted out', CLOSED: 'Closed', RESOLVED: 'Resolved',
   };
+  const FACE = ['sky', 'lilac', 'mint', 'lemon', 'peach'];
   const SLOT = { morning: 'morning', afternoon: 'afternoon', evening: 'evening' };
 
-  let selected = null, current = null, session = 0, timer = null, polling = false;
+  let selected = null, current = null, drawn = {}, session = 0, timer = null, polling = false;
 
   class AuthError extends Error {}
   async function api(path, body) {
@@ -46,22 +47,32 @@
   function showLogin(msg = '') {
     session++; clearInterval(timer); store.clear(); selected = current = null;
     $('app').hidden = true; $('logout').hidden = true; $('login').hidden = false; $('loginError').textContent = msg;
-    $('conv').hidden = true; $('blank').hidden = false; $('desk').classList.remove('open');
+    $('conv').hidden = true; $('convBones').hidden = true; $('blank').hidden = false; $('desk').classList.remove('open'); drawn = {};
     for (const id of ['list', 'chat', 'timeline', 'metrics']) $(id).replaceChildren(); // leave no customer data on screen
   }
   function showApp() {
     $('login').hidden = true; $('app').hidden = false; $('logout').hidden = false;
-    refresh(); clearInterval(timer);
+    bones(); refresh(); clearInterval(timer);
     timer = setInterval(() => { if (!document.hidden) refresh(); }, 5000);
   }
+  /** Placeholder shapes for the first load, or when the filters change. */
+  function bones(listOnly) {
+    const bone = (w, h) => { const b = el('span', 'bone'); b.style.cssText = `width:${w};height:${h}px`; return b; };
+    if (!listOnly) $('metrics').replaceChildren(...Array.from({ length: 6 }, () => { const d = el('div'); d.append(bone('60%', 16), bone('45%', 30), bone('80%', 14)); return d; }));
+    $('list').replaceChildren(...Array.from({ length: 7 }, () => { const li = el('li', 'loading'), t = el('div'); t.append(bone('50%', 18), bone('85%', 14), bone('65%', 14)); li.append(bone('42px', 42), t); return li; }));
+    delete drawn.list;
+  }
+  /** True when this part of the page already shows exactly this data, so it is left alone. */
+  const same = (key, data) => { const j = JSON.stringify(data); if (drawn[key] === j) return true; drawn[key] = j; return false; };
+  const busyBtn = (b, text) => { b.disabled = true; b.replaceChildren(el('i', 'spinner'), text); };
   $('login').addEventListener('submit', async (e) => {
     e.preventDefault();
-    $('loginBtn').disabled = true; $('loginError').textContent = '';
+    busyBtn($('loginBtn'), 'Logging in'); $('loginError').textContent = '';
     try {
       const { token } = await api('/api/ops/login', { user: $('user').value, password: $('password').value });
       store.set(token); $('password').value = ''; showApp();
     } catch (err) { $('loginError').textContent = err instanceof TypeError ? "Can't reach the API. It may be waking up; try again in a minute." : err.message; }
-    $('loginBtn').disabled = false;
+    $('loginBtn').disabled = false; $('loginBtn').textContent = 'Log in';
   });
   $('logout').onclick = () => showLogin();
 
@@ -80,6 +91,7 @@
     if (err instanceof AuthError) return showLogin(err.message);
     $('status').textContent = 'Not updating: ' + (err instanceof TypeError ? "can't reach the API" : err.message);
     $('status').classList.add('bad');
+    if ($('list').querySelector('.loading')) { $('list').replaceChildren(el('li', 'none', 'The chats could not be loaded. Trying again soon.')); $('metrics').replaceChildren(); }
   }
   async function refresh() {
     if (polling) return;
@@ -101,6 +113,7 @@
 
   // ---------- render ----------
   function renderMetrics(m) {
+    if (same('metrics', m) && $('metrics').querySelector('b')) return;
     const pct = (v) => (v === null ? '–' : `${v}%`);
     const mins = m.median_minutes_to_resolve;
     const items = [
@@ -115,6 +128,7 @@
   }
 
   function renderList(convs) {
+    if (same('list', [convs, selected, new Date().toDateString()])) return;
     const list = $('list'), top = list.scrollTop, focused = document.activeElement?.dataset?.id;
     if (!convs.length) { list.replaceChildren(el('li', 'none', 'No conversations match these filters.')); return; }
     list.replaceChildren(...convs.map((c) => {
@@ -122,8 +136,11 @@
       b.type = 'button'; b.dataset.id = c.id; b.setAttribute('aria-current', String(c.id === selected));
       const row = el('span', 'row');
       row.append(el('b', '', c.customer), el('span', `tag ${c.human_takeover ? 'with-desk' : c.state}`, c.human_takeover ? 'With the desk' : STATE[c.state] || c.state));
-      b.append(row, el('span', 'meta', `${c.brand}, ${c.city}. ${REASON[c.reason] || c.reason}, ${LANG[c.language] || c.language}`),
+      const who = el('span', `face ${FACE[[...c.customer].reduce((n, ch) => n + ch.charCodeAt(0), 0) % FACE.length]}`, c.customer[0] || '?'), info = el('span', 'info');
+      who.setAttribute('aria-hidden', 'true');
+      info.append(row, el('span', 'meta', `${c.brand}, ${c.city}. ${REASON[c.reason] || c.reason}, ${LANG[c.language] || c.language}`),
         el('span', 'meta', `${c.awb} · ${outcome(c.outcome) || when(c.last_customer_at || c.last_agent_at || c.created_at)}`));
+      b.append(who, info);
       b.onclick = () => open(c.id);
       li.append(b); return li;
     }));
@@ -141,7 +158,8 @@
 
   function renderConv({ conversation: c, messages, timeline }) {
     current = c;
-    $('blank').hidden = true; $('conv').hidden = false;
+    $('blank').hidden = true; $('convBones').hidden = true; $('conv').hidden = false;
+    if (same('conv', [c, messages, timeline])) return;
     $('cTitle').textContent = `${c.customer} · ${c.brand}`;
     $('cSub').textContent = [c.awb, REASON[c.reason] || c.reason, STATE[c.state] || c.state, outcome(c.outcome)].filter(Boolean).join(' · ');
     const stopped = c.state === 'opted_out';
@@ -172,31 +190,32 @@
     if (id === selected) renderConv(conv);
   }
   async function open(id) {
-    if (id !== selected) { $('text').value = ''; $('conv').hidden = true; $('blank').hidden = false; }
+    if (id !== selected) { $('text').value = ''; $('conv').hidden = true; $('blank').hidden = true; $('convBones').hidden = false; }
     selected = id; $('sendError').textContent = '';
     $('desk').classList.add('open');
     document.querySelectorAll('#list button').forEach((b) => b.setAttribute('aria-current', String(b.dataset.id === id)));
-    try { await reload(id); } catch (err) { fail(err); }
+    try { await reload(id); } catch (err) { if (id === selected && !$('convBones').hidden) { $('convBones').hidden = true; $('blank').hidden = false; selected = null; } fail(err); }
   }
   $('back').onclick = () => { $('desk').classList.remove('open'); selected = null; };
   $('takeover').onclick = async () => {
     const c = current; if (!c) return;
-    $('takeover').disabled = true; $('sendError').textContent = '';
+    busyBtn($('takeover'), c.human_takeover ? 'Handing back' : 'Taking over'); delete drawn.conv; $('sendError').textContent = '';
     try { await api(`/api/ops/conversations/${c.id}/${c.human_takeover ? 'release' : 'takeover'}`, {}); await reload(c.id); if (current?.human_takeover) $('text').focus(); refresh(); }
     catch (err) { err instanceof AuthError ? fail(err) : ($('sendError').textContent = err.message); }
-    $('takeover').disabled = false;
+    $('takeover').disabled = false; if (current) $('takeover').textContent = current.human_takeover ? 'Hand back to bot' : 'Take over';
   };
   $('composer').addEventListener('submit', async (e) => {
     e.preventDefault();
     const c = current, text = $('text').value.trim(); if (!c || !text || $('send').disabled) return;
-    $('send').disabled = true; $('sendError').textContent = '';
+    const icon = $('send').innerHTML; $('send').disabled = true; $('send').innerHTML = '<i class="spinner"></i>'; $('sendError').textContent = ''; delete drawn.conv;
     try { await api(`/api/ops/conversations/${c.id}/send`, { text }); if (selected === c.id) $('text').value = ''; await reload(c.id); }
     catch (err) { $('send').disabled = false; err instanceof AuthError ? fail(err) : ($('sendError').textContent = `Not sent: ${err.message}`); }
+    $('send').innerHTML = icon;
   });
 
   for (const [id, map] of [['fState', STATE], ['fReason', REASON], ['fLanguage', LANG]]) for (const [v, t] of Object.entries(map)) $(id).append(new Option(t, v));
   $('filters').addEventListener('submit', (e) => { e.preventDefault(); refresh(); });
-  $('filters').addEventListener('change', () => refresh());
+  $('filters').addEventListener('change', () => { bones(true); refresh(); });
 
   store.get() ? showApp() : showLogin();
 })();

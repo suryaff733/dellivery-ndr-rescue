@@ -5,90 +5,88 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Dellivery NDR Rescue · live demo</title>
   <meta name="description" content="An agent that rescues failed COD deliveries over chat in English, Hinglish, Hindi and Tamil, and writes the outcome back to the TMS." />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='9' fill='%23ffc21a'/%3E%3Cpath d='M7 12.5 16 8l9 4.5v9L16 26l-9-4.5zM7 12.5l9 4.5 9-4.5M16 17v9M11.5 10.2l9 4.6' fill='none' stroke='%23161a2b' stroke-width='1.9' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232160e0'/%3E%3Cpath d='M7 12 16 7.500l9 4.500v9l-9 4.500-9-4.500zM7 12l9 4.500 9-4.500M16 16.500v9' fill='none' stroke='white' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <script src="theme.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Catamaran:wght@400;500;600&family=Poppins:wght@400;500;600&display=swap" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="top">
-    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#ffc21a"/><path d="M7 12.5 16 8l9 4.5v9L16 26l-9-4.5zM7 12.5l9 4.5 9-4.5M16 17v9M11.5 10.2l9 4.6" fill="none" stroke="#161a2b" stroke-width="1.9" stroke-linejoin="round"/></svg>Dellivery <span>NDR Rescue</span></div>
-    <div class="api" id="api" role="status"><i></i><span id="apiText">Checking…</span></div>
+    <div class="brand"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9"/></svg>Dellivery Rescue</div>
+    <div class="api" id="api" role="status"><i></i><span id="apiText">Connecting…</span></div>
     <a href="console.html">Ops console</a>
+    <button id="theme" type="button" aria-label="Switch to dark mode"><svg class="icon moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg><svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.7 5.300l-1.400 1.400M6.7 17.300l-1.400 1.400"/></svg></button>
   </header>
 
-  <main class="demo">
-    <section class="intro">
-      <h1>One chat turns a failed delivery into a new one</h1>
-      <p class="lede">Pick what went wrong, then reply as the customer. The agent sorts it out and updates the real shipment record in the TMS sandbox.</p>
-      <form id="setup">
-        <fieldset><legend>Why did the delivery fail?</legend><div class="pick">
-          <label><input type="radio" name="reason" value="CUSTOMER_NOT_REACHABLE" checked /><span>Not reachable</span></label>
-          <label><input type="radio" name="reason" value="ADDRESS_ISSUE" /><span>Wrong address</span></label>
-          <label><input type="radio" name="reason" value="COD_NOT_READY" /><span>Cash not ready</span></label>
-          <label><input type="radio" name="reason" value="FUTURE_DELIVERY_REQUESTED" /><span>Wants a later day</span></label>
-          <label><input type="radio" name="reason" value="CUSTOMER_REFUSED" /><span>Refused the parcel</span></label>
-        </div></fieldset>
-        <fieldset><legend>Customer's language</legend><div class="pick">
-          <label><input type="radio" name="language" value="en" checked /><span>English</span></label>
-          <label><input type="radio" name="language" value="hinglish" /><span>Hinglish</span></label>
-          <label><input type="radio" name="language" value="hi" /><span lang="hi">हिन्दी</span></label>
-          <label><input type="radio" name="language" value="ta" /><span lang="ta">தமிழ்</span></label>
-        </div></fieldset>
-        <button type="submit" class="primary" id="startBtn">Start chat</button>
-      </form>
-      <p class="hint" id="coldHint" hidden>The server is waking up. The first chat can take up to a minute.</p>
-    </section>
-
-    <section class="phone" id="phone" aria-label="Customer chat">
-      <div class="chat-head"><b>Dellivery</b><span id="chatSub">Example chat</span></div>
-      <div class="chat" id="chat" aria-live="polite">
-        <div class="msg agent">Namaste Asha, Dellivery se. Aaj aapka order deliver karne aaye the par aap se baat nahi ho payi. Kab dobara aayein?</div>
-        <div class="msg customer">Kal shaam ko bhej do</div>
-        <div class="msg agent">Kal shaam (4-8) ko delivery karenge. Sahi hai? (haan/nahi)</div>
-        <div class="msg customer">Haan</div>
-        <div class="msg agent">Ho gaya. Aapki delivery book hai. Cash ready rakhiye.</div>
+  <main class="page">
+    <section class="hero">
+      <h1>Failed delivery? Fix it in one chat</h1>
+      <p class="lede">Choose a language, tap what went wrong, and reply as the customer. The shipment updates as you talk.</p>
+      <fieldset class="langs" aria-label="Customer's language">
+        <label><input type="radio" name="language" value="en" checked /><span>English</span></label>
+        <label><input type="radio" name="language" value="hinglish" /><span>Hinglish</span></label>
+        <label><input type="radio" name="language" value="hi" /><span lang="hi">हिन्दी</span></label>
+        <label><input type="radio" name="language" value="ta" /><span lang="ta">தமிழ்</span></label>
+      </fieldset>
+      <div class="cases" id="cases">
+        <button type="button" class="case" data-reason="CUSTOMER_NOT_REACHABLE"><span class="tile sky"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 14.5l-2 2a13 13 0 0 1-6-6l2-2L8 4H4.5A1.5 1.5 0 0 0 3 5.5 15.5 15.5 0 0 0 18.5 21a1.5 1.5 0 0 0 1.5-1.5V16zM15 4l5 5M20 4l-5 5"/></svg></span><span><b>Not reachable</b><small>They missed the courier</small></span></button>
+        <button type="button" class="case" data-reason="ADDRESS_ISSUE"><span class="tile lilac"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21s7-6 7-11.5a7 7 0 0 0-14 0C5 15 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg></span><span><b>Wrong address</b><small>The courier got lost</small></span></button>
+        <button type="button" class="case" data-reason="COD_NOT_READY"><span class="tile mint"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 12h.01M17.5 12h.01"/></svg></span><span><b>No cash ready</b><small>They may pay online</small></span></button>
+        <button type="button" class="case" data-reason="FUTURE_DELIVERY_REQUESTED"><span class="tile lemon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="5" width="17" height="15.5" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg></span><span><b>Another day</b><small>They want it later</small></span></button>
+        <button type="button" class="case" data-reason="CUSTOMER_REFUSED"><span class="tile peach"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></span><span><b>Refused</b><small>They sent it back</small></span></button>
       </div>
-      <div class="chips" id="chips"></div>
-      <form class="composer" id="composer">
-        <input id="text" autocomplete="off" aria-label="Reply as the customer" placeholder="Start a chat to reply" disabled maxlength="1000" />
-        <button id="sendBtn" disabled aria-label="Send"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.6 21 12 3.4 3.4 3 10l11 2-11 2z"/></svg></button>
-      </form>
     </section>
 
-    <aside class="label" aria-label="Shipment record">
-      <div class="label-in">
-        <h2>Shipment in the TMS</h2>
-        <div class="stamp" id="stamp">No shipment yet</div>
-        <svg class="bars" id="bars" preserveAspectRatio="none" aria-hidden="true"></svg>
-        <div class="awb" id="fAwb">AWB</div>
+    <div class="stage">
+      <section class="panel phone" id="phone" aria-label="Customer chat">
+        <div class="chat-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9"/></svg><div><b>Dellivery</b><span id="chatSub">Example chat</span></div></div>
+        <div class="chat" id="chat" aria-live="polite">
+          <div class="msg agent">Namaste Asha, Dellivery se. Aaj aapka order deliver karne aaye the par aap se baat nahi ho payi. Kab dobara aayein?</div>
+          <div class="msg customer">Kal shaam ko bhej do</div>
+          <div class="msg agent">Kal shaam (4-8) ko delivery karenge. Sahi hai? (haan/nahi)</div>
+          <div class="msg customer">Haan</div>
+          <div class="msg agent">Ho gaya. Aapki delivery book hai. Cash ready rakhiye.</div>
+        </div>
+        <p class="hint" id="coldHint" hidden>The server is waking up. This can take up to a minute.</p>
+        <div class="chips" id="chips"></div>
+        <form class="composer" id="composer">
+          <input id="text" autocomplete="off" aria-label="Reply as the customer" placeholder="Tap a problem above to start" disabled maxlength="1000" />
+          <button id="sendBtn" disabled aria-label="Send"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+        </form>
+      </section>
+
+      <aside class="panel ship" id="ship" aria-label="Shipment record">
+        <div class="ship-head"><h2>Shipment in the TMS</h2><span class="sync" id="sync" hidden><i class="spinner"></i>Updating</span></div>
+        <div class="banner grey" id="banner"><span id="bannerIcon"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9"/></svg></span><div><b id="bannerText">No shipment yet</b><span id="bannerSub">It appears when a chat starts</span></div></div>
         <dl class="facts">
-          <div><dt>Next attempt</dt><dd id="fNext">–</dd></div>
+          <div><dt>AWB</dt><dd id="fAwb">–</dd></div>
           <div><dt>Payment</dt><dd id="fPay">–</dd></div>
           <div><dt>Pincode</dt><dd id="fPin">–</dd></div>
-          <div><dt>Messages</dt><dd id="fOpt">–</dd></div>
           <div><dt>Chat</dt><dd id="fState">–</dd></div>
         </dl>
         <h3>Timeline</h3>
         <ol class="timeline" id="timeline"><li>Starts with your chat</li></ol>
-      </div>
-    </aside>
-  </main>
+      </aside>
+    </div>
 
-  <section class="try">
-    <h2>Try to trip it up</h2>
-    <ul>
-      <li><b>Say yes twice</b>The delivery is still booked only once.</li>
-      <li><b>Ask for Sunday</b>It offers the days the courier does run.</li>
-      <li><b>Send a wrong pincode</b>Try 41102. It asks again before saving.</li>
-      <li><b>Ask for a discount</b>It never promises money off or refunds.</li>
-      <li><b>Send STOP</b>The customer is opted out and the bot goes quiet.</li>
-    </ul>
-    <p>Every reply comes from a reviewed template. If a language model is needed, it only sorts the message, with numbers and emails masked. It never gets the customer's name or the address on file.</p>
-  </section>
+    <section class="try">
+      <h2>Try to trip it up</h2>
+      <ul>
+        <li><b>Say yes twice</b>The delivery is still booked only once.</li>
+        <li><b>Ask for Sunday</b>It offers the days the courier does run.</li>
+        <li><b>Send a wrong pincode</b>Try 41102. It asks again before saving.</li>
+        <li><b>Ask for a discount</b>It never promises money off or refunds.</li>
+        <li><b>Send STOP</b>The customer is opted out and the bot goes quiet.</li>
+      </ul>
+      <p class="note">Every reply comes from a reviewed template. If a language model is needed, it only sorts the message, with numbers and emails masked. It never gets the customer's name or the address on file.</p>
+    </section>
+  </main>
 
   <footer>Built for India AI Open · <a href="https://github.com/suryaff733/dellivery-ndr-rescue">Source on GitHub</a></footer>
 
+  <template id="icons"><span data-i="good"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.7 2.7L16 9.5"/></svg></span><span data-i="bad"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16h.01"/></svg></span><span data-i="plain"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3"/></svg></span></template>
   <script src="config.js"></script>
   <script src="app.js"></script>
 </body>

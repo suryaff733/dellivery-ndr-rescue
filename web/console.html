@@ -5,21 +5,25 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex" />
   <title>Dellivery NDR Rescue · ops console</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='9' fill='%23ffc21a'/%3E%3Cpath d='M7 12.5 16 8l9 4.5v9L16 26l-9-4.5zM7 12.5l9 4.5 9-4.5M16 17v9M11.5 10.2l9 4.6' fill='none' stroke='%23161a2b' stroke-width='1.9' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%232160e0'/%3E%3Cpath d='M7 12 16 7.500l9 4.500v9l-9 4.500-9-4.500zM7 12l9 4.500 9-4.500M16 16.500v9' fill='none' stroke='white' stroke-width='2' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <script src="theme.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Catamaran:wght@400;500;600&family=Poppins:wght@400;500;600&display=swap" />
   <link rel="stylesheet" href="style.css" />
   <link rel="stylesheet" href="console.css" />
 </head>
 <body>
   <header class="top">
-    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#ffc21a"/><path d="M7 12.5 16 8l9 4.5v9L16 26l-9-4.5zM7 12.5l9 4.5 9-4.5M16 17v9M11.5 10.2l9 4.6" fill="none" stroke="#161a2b" stroke-width="1.9" stroke-linejoin="round"/></svg>Dellivery <span>Ops console</span></div>
-    <a href="index.html">Customer demo</a>
-    <button id="logout" class="link" hidden>Log out</button>
+    <div class="brand"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9"/></svg>Ops console</div>
+    <a href="index.html">Demo</a>
+    <button id="logout" class="link" type="button" hidden>Log out</button>
+    <button id="theme" type="button" aria-label="Switch to dark mode"><svg class="icon moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg><svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.300 5.300l1.400 1.400M17.300 17.300l1.400 1.400M18.7 5.300l-1.400 1.400M6.7 17.300l-1.400 1.400"/></svg></button>
   </header>
 
   <form id="login" class="login" hidden>
-    <h1>Desk login</h1>
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9"/></svg>
+    <h1>Welcome back</h1>
     <p>See every rescue chat, and step in when a customer needs a person.</p>
     <label>User <input id="user" autocomplete="username" required /></label>
     <label>Password <input id="password" type="password" autocomplete="current-password" required /></label>
@@ -45,6 +49,7 @@
       <ul class="list" id="list" aria-label="Conversations"></ul>
       <section class="detail" id="detail" aria-label="Conversation">
         <p class="blank" id="blank">Pick a chat to read it</p>
+        <div class="conv-bones" id="convBones" aria-label="Loading the chat" hidden><span class="bone" style="width:45%;height:26px"></span><span class="bone" style="width:62%;height:64px"></span><span class="bone me" style="width:40%;height:44px"></span><span class="bone" style="width:55%;height:44px"></span></div>
         <div id="conv" class="conv" hidden>
           <div class="conv-head">
             <button class="link back" id="back">‹ All chats</button>
@@ -56,7 +61,7 @@
               <div class="chat" id="chat"></div>
               <form class="composer" id="composer">
                 <input id="text" autocomplete="off" maxlength="1000" aria-label="Message to the customer" />
-                <button id="send" aria-label="Send"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.6 21 12 3.4 3.4 3 10l11 2-11 2z"/></svg></button>
+                <button id="send" aria-label="Send"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
               </form>
               <p class="error" id="sendError" role="alert"></p>
             </div>
