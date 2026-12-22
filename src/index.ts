@@ -2,6 +2,7 @@ import { config } from './config.js';
 import { describeDb } from './db/url.js';
 import { MemoryRepo, PgRepo, type Repo } from './db/repo.js';
 import { NdrPoller } from './intake.js';
+import { startKeepAwake } from './keepAwake.js';
 import { buildServer, type HealthInfo } from './server.js';
 import { RescueService } from './service.js';
 
@@ -48,6 +49,7 @@ async function main() {
   }, 60_000).unref();
 
   await app.listen({ port: config.port, host: '0.0.0.0' });
+  health.keepAwake = startKeepAwake().status;
 
   // Without a database a restart would forget who was contacted and message everyone again.
   if (config.pollerEnabled && config.tmsApiKey && health.db === 'postgres') poller.start((msg) => app.log.info(msg));

@@ -4,6 +4,7 @@ import { RescueService } from './service.js';
 import { TmsError } from './tms/client.js';
 import { registerCors, registerDemoRoutes } from './demo.js';
 import { registerWebhook, type IntakeStatus, type WebhookStatus } from './intake.js';
+import type { KeepAwakeStatus } from './keepAwake.js';
 import { registerOpsRoutes } from './ops.js';
 
 export interface HealthInfo {
@@ -11,6 +12,7 @@ export interface HealthInfo {
   dbHost: string | null;
   dbError: string | null;
   poller?: IntakeStatus;
+  keepAwake?: KeepAwakeStatus;
 }
 
 export async function buildServer(service: RescueService, health: HealthInfo = { db: 'memory', dbHost: null, dbError: null }) {

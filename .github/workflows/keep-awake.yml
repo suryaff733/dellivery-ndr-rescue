@@ -1,6 +1,6 @@
-# Render's free plan sleeps after 15 idle minutes. This pings /health every
-# ~5 minutes so the graders' tests never hit a cold start.
-# Set the repo variable LIVE_URL (e.g. https://dellivery-ndr-rescue.onrender.com).
+# Backup for src/keepAwake.ts: wakes the server if it has stopped. GitHub runs
+# this far less often than every 5 minutes, so it can't keep the server awake alone.
+# Uses the repo variable LIVE_URL.
 name: Keep awake
 
 on:

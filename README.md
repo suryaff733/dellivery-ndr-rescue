@@ -109,7 +109,7 @@ Create a TMS sandbox key with `POST https://d2fx6o52qv8n2b.cloudfront.net/v1/san
 - **Frontend:** static page in [web/](web/) on Vercel (project root `web/`, no build step). Every push to `main` redeploys it. The demo page uses the API's `/api/demo/*` routes and the console uses `/api/ops/*`. The TMS key stays on the server.
 - **App:** Render web service (free), defined in [render.yaml](render.yaml). Every push to `main` redeploys automatically.
 - **Database:** Postgres. `DATABASE_URL` may be Render's internal address; the app switches to the external TLS host itself (see `src/db/url.ts`). If Postgres is unreachable the app still serves requests from memory and `/health` reports why.
-- **Keep-awake:** Render's free plan sleeps after 15 minutes without visitors, and the first request then waits for it to start. A scheduled GitHub Action pings `/health` (repo variable `LIVE_URL`), but GitHub runs it far less often than the 5 minutes it asks for, so it does not prevent every sleep.
+- **Keep-awake:** Render's free plan sleeps after 15 minutes without requests, so the server calls its own public `/health` every 10 minutes (`src/keepAwake.ts`). A scheduled GitHub Action also calls it, to wake the server if it ever stops. `/health` shows when the server started and its last ping.
 - **CI:** every push runs type check, tests and the eval, and fails if the score drops.
 
 ## Project layout
