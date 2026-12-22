@@ -191,13 +191,21 @@
     refresh();
   }
 
+  /** Who the visitor is playing, so the name in the chat is no surprise. */
+  function showRole(c) {
+    $('role').hidden = !c;
+    if (!c) return;
+    $('roleName').textContent = `You are playing ${c.name}`;
+    $('roleOrder').textContent = [`${c.brand} order`, c.items.join(', '), c.cod_amount ? `₹${c.cod_amount.toLocaleString('en-IN')} cash on delivery` : ''].filter(Boolean).join(' · ');
+  }
+
   async function start(card) {
     if (busy) return;
     const reason = card.dataset.reason, language = document.querySelector('input[name=language]:checked').value;
     const tile = card.querySelector('.tile'), icon = tile.innerHTML;
     cases.forEach((c) => c.classList.toggle('on', c === card));
     convId = null; shown = []; refreshes++; $('sync').hidden = true;
-    chat.innerHTML = ''; chips.innerHTML = '';
+    chat.innerHTML = ''; chips.innerHTML = ''; showRole(null);
     setBusy(true); typing(true); shipLoading();
     tile.innerHTML = '<i class="spinner"></i>';
     $('chatSub').textContent = 'Starting the chat…';
@@ -208,6 +216,7 @@
       convId = r.conversation_id;
       typing(false);
       $('chatSub').textContent = REASON_LABEL[r.reason] || r.reason;
+      showRole(r.customer);
       await say(r.messages);
       renderChips(language, reason);
       refresh();

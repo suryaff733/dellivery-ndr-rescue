@@ -43,7 +43,9 @@ export function registerDemoRoutes(app: FastifyInstance, service: RescueService)
       const tms = service.tms(config.tmsApiKey);
       const ndr = await tms.createSandboxNdr({ reason_code: reason, language, customer_name: DEMO_NAMES[Math.floor(Math.random() * DEMO_NAMES.length)] });
       const { conv, messages } = await service.startDemo(ndr, config.tmsApiKey);
-      return { conversation_id: conv.id, awb: conv.awb, reason: conv.reason, language: conv.language, messages: messages.map((text) => ({ text })) };
+      // The page shows who the visitor is playing. This customer is made up, so the name is not personal data.
+      const customer = { name: ndr.customer.name, brand: conv.brand, items: conv.items ?? [], cod_amount: conv.paymentMode === 'COD' ? (conv.codAmount ?? null) : null };
+      return { conversation_id: conv.id, awb: conv.awb, reason: conv.reason, language: conv.language, customer, messages: messages.map((text) => ({ text })) };
     } catch (err) {
       if (err instanceof TmsError) return reply.code(err.status).send({ error: err.message });
       req.log.error({ err: (err as Error).message }, 'demo start failed');

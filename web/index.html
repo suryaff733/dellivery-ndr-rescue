@@ -42,6 +42,7 @@
     <div class="stage">
       <section class="panel phone" id="phone" aria-label="Customer chat">
         <div class="chat-head"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7.5 12 3l8.5 4.5v9L12 21l-8.5-4.5zM3.5 7.5 12 12l8.5-4.5M12 12v9"/></svg><div><b>Dellivery</b><span id="chatSub">Example chat</span></div></div>
+        <p class="role" id="role" hidden><b id="roleName"></b><span id="roleOrder"></span><small>Made-up customer. Real ones come from the TMS.</small></p>
         <div class="chat" id="chat" aria-live="polite">
           <div class="msg agent">Namaste Asha, Dellivery se. Aaj aapka order deliver karne aaye the par aap se baat nahi ho payi. Kab dobara aayein?</div>
           <div class="msg customer">Kal shaam ko bhej do</div>
@@ -74,6 +75,7 @@
     <section class="try">
       <h2>Try to trip it up</h2>
       <ul>
+        <li><b>Ask it something</b>Who are you? How much do I pay? It answers from the order.</li>
         <li><b>Say yes twice</b>The delivery is still booked only once.</li>
         <li><b>Ask for Sunday</b>It offers the days the courier does run.</li>
         <li><b>Send a wrong pincode</b>Try 41102. It asks again before saving.</li>

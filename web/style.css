@@ -105,9 +105,10 @@ h1 { font-size: clamp(28px, 3.8vw, 42px); line-height: 1.18; font-weight: 600; l
 
 .stage { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr); gap: 20px; align-items: start; }
 .panel { background: var(--card); border-radius: 24px; box-shadow: var(--shadow); overflow: hidden; }
-.phone { display: flex; flex-direction: column; height: clamp(430px, calc(100vh - 385px), 620px); scroll-margin: 12px; }
+.phone { display: flex; flex-direction: column; height: clamp(520px, calc(100vh - 385px), 700px); scroll-margin: 12px; }
 .chat-head { display: flex; align-items: center; gap: 12px; padding: 15px 20px; }
 .chat-head .icon { width: 42px; height: 42px; padding: 9px; border-radius: 50%; background: var(--accent-soft); color: var(--link); }
+.role { display: grid; gap: 2px; margin: 0; padding: 12px 20px; background: var(--accent-soft); font-size: 14px; } .role[hidden] { display: none; } .role b { font-weight: 600; } .role small { font-size: 13px; color: var(--muted); }
 .chat-head b { display: block; font-size: 16px; font-weight: 600; line-height: 1.3; } .chat-head span { font-size: 13px; color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: 7px; padding: 14px 14px 0; }
 .chips:empty { display: none; }
@@ -150,7 +151,7 @@ footer { padding: 0 24px 28px; text-align: center; font-size: 13px; color: var(-
   .cases { grid-template-columns: 1fr; gap: 9px; margin: 18px 0 20px; }
   .case { padding: 11px 14px; border-radius: 18px; }
   .langs span { padding: 7px 13px; }
-  .stage { grid-template-columns: minmax(0, 1fr); } .phone { height: min(620px, 84vh); }
+  .stage { grid-template-columns: minmax(0, 1fr); } .phone { height: min(720px, 92vh); }
   .try ul { grid-template-columns: 1fr; gap: 14px; } .try h2, .note { text-align: left; }
   input:not([type=radio]), select { font-size: 16px; }
 }
