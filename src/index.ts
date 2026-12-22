@@ -1,3 +1,4 @@
+import { setDefaultAutoSelectFamilyAttemptTimeout } from 'node:net';
 import { config } from './config.js';
 import { describeDb } from './db/url.js';
 import { MemoryRepo, PgRepo, type Repo } from './db/repo.js';
@@ -20,6 +21,9 @@ async function connectWithRetry(url: string, attempts = 5): Promise<PgRepo> {
   }
   throw last;
 }
+
+// Node gives each address only 250 ms to connect, too short for a server far from Telegram or the TMS.
+setDefaultAutoSelectFamilyAttemptTimeout(3000);
 
 async function main() {
   const health: HealthInfo = { db: 'memory', dbHost: null, dbError: null };

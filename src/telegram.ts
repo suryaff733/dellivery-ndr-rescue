@@ -16,6 +16,7 @@ import type { ReasonCode } from './tms/types.js';
 export interface TelegramStatus {
   username: string | null; // shown on the web page as a link once the bot is ready
   ready: boolean;
+  lastError: string | null; // method and status or error code only, never the token
 }
 
 type Button = { text: string; callback_data: string };
@@ -71,10 +72,16 @@ const UI: Record<Lang, { pick: string; reasons: string[]; yes: string; no: strin
 
 /** Ties a Yes button to the exact offer it was shown with, so an old button can't confirm a newer one. */
 const offerId = (p: PendingAction) => createHash('sha256').update(JSON.stringify(p)).digest('hex').slice(0, 12);
+const NOT_SENT = new Set(['ETIMEDOUT', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
+/** fetch hides the real reason in `cause`. Only the short code is used: the message can hold the URL. */
+function errorCode(err: unknown): string {
+  const e = err as { name?: string; cause?: { code?: string; errors?: Array<{ code?: string }> } };
+  return e.cause?.code ?? e.cause?.errors?.[0]?.code ?? e.name ?? 'error';
+}
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class TelegramBot {
-  readonly status: TelegramStatus = { username: null, ready: false };
+  readonly status: TelegramStatus = { username: null, ready: false, lastError: null };
   readonly secret: string;
   private readonly queue = new KeyedMutex();
   private readonly starts = new IpLimiter(10, 60 * 60_000);
@@ -96,8 +103,8 @@ export class TelegramBot {
     };
   }
 
-  /** Learns the bot's name and tells Telegram where to deliver messages. Retries, because a deploy must not depend on Telegram. */
-  async connect(publicUrl: string, attempts = 5, gapMs = 10_000): Promise<void> {
+  /** Learns the bot's name and tells Telegram where to deliver messages. Keeps trying, because a bot that gives up stays off until the next deploy. */
+  async connect(publicUrl: string, attempts = Infinity, gapMs = 5_000): Promise<void> {
     for (let i = 1; i <= attempts; i++) {
       const me = await this.call<{ username: string }>('getMe', {});
       const ok =
@@ -107,10 +114,11 @@ export class TelegramBot {
         await this.call('setMyCommands', { commands: [{ command: 'new', description: 'Start a new practice chat' }, { command: 'stop', description: 'Stop messages about this order' }] });
         this.status.username = me.username;
         this.status.ready = true;
+        this.status.lastError = null;
         this.log('telegram: ready');
         return;
       }
-      if (i < attempts) await wait(gapMs * i);
+      if (i < attempts) await wait(Math.min(gapMs * i, 60_000));
     }
     this.log('telegram: could not connect, the bot stays off');
   }
@@ -216,7 +224,7 @@ export class TelegramBot {
   }
 
   /** The address contains the token, so errors are logged by method and status only, never with the URL. */
-  private async call<T = unknown>(method: string, body: Record<string, unknown>, retry = true): Promise<T | null> {
+  private async call<T = unknown>(method: string, body: Record<string, unknown>, retries = 2): Promise<T | null> {
     try {
       const res = await this.fetchImpl(`https://api.telegram.org/bot${this.token}/${method}`, {
         method: 'POST',
@@ -226,15 +234,26 @@ export class TelegramBot {
       });
       const out = (await res.json().catch(() => ({}))) as { ok?: boolean; result?: T; parameters?: { retry_after?: number } };
       if (out.ok) return out.result ?? null;
-      if (res.status === 429 && retry) {
+      if (res.status === 429 && retries > 0) {
         await wait(Math.min(out.parameters?.retry_after ?? 1, 10) * 1000);
-        return this.call(method, body, false);
+        return this.call(method, body, retries - 1);
       }
-      this.log(`telegram: ${method} answered ${res.status}`);
+      this.fail(`${method} answered ${res.status}`);
     } catch (err) {
-      this.log(`telegram: ${method} failed (${(err as Error).name})`);
+      const code = errorCode(err);
+      // The connection never opened, so nothing was sent and trying again can't send a message twice.
+      if (NOT_SENT.has(code) && retries > 0) {
+        await wait(300);
+        return this.call(method, body, retries - 1);
+      }
+      this.fail(`${method} failed (${code})`);
     }
     return null;
+  }
+
+  private fail(what: string) {
+    this.status.lastError = what;
+    this.log(`telegram: ${what}`);
   }
 }
 

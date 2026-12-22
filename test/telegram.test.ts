@@ -160,6 +160,24 @@ describe('telegram', () => {
     const hook = t.calls.find((c) => c.method === 'setWebhook')!.body;
     assert.equal(hook.url, 'https://x.test/webhooks/telegram');
     assert.equal(hook.secret_token, t.bot.secret);
-    assert.deepEqual(t.bot.status, { username: 'rescue_bot', ready: true });
+    assert.deepEqual(t.bot.status, { username: 'rescue_bot', ready: true, lastError: null });
+  });
+
+  it('keeps trying to connect, and resends only when the connection never opened', async () => {
+    let n = 0;
+    const fail = (code: string) => Object.assign(new TypeError('fetch failed'), { cause: { code } });
+    const make = (f: () => Response) => new TelegramBot({ repo: {} } as never, TOKEN, () => {}, (async () => (n++, f())) as unknown as typeof fetch);
+    const late = make(() => {
+      if (n <= 20) throw fail('ETIMEDOUT');
+      return new Response(JSON.stringify({ ok: true, result: { username: 'rescue_bot' } }));
+    });
+    await late.connect('https://x.test', Infinity, 0);
+    assert.deepEqual(late.status, { username: 'rescue_bot', ready: true, lastError: null });
+
+    n = 0;
+    const reset = make(() => { throw fail('ECONNRESET'); });
+    await reset.connect('https://x.test', 1);
+    assert.equal(n, 1);
+    assert.equal(reset.status.lastError, 'getMe failed (ECONNRESET)');
   });
 });
