@@ -16,7 +16,7 @@ Rules for every day: keep the endpoints `/api/eval/conversations` and `/api/eval
 
 ## Wed 23 Dec: NDR poller + ops API
 
-> Read README.md and src/ first. Add the production intake path: (1) an NDR poller that every 60 s walks `GET /v1/ndr?status=open` (all pages, using TmsClient.iterateNdr with TMS_API_KEY) and starts a conversation for every NDR that has none yet (dedupe by ndr_id in the DB), so every customer is contacted within 30 minutes; (2) `POST /webhooks/tms` that accepts `ndr.created` events as a fast path, deduped the same way. Then add JSON ops endpoints: `GET /api/ops/conversations` (filters: state, reason, brand, language), `GET /api/ops/conversations/:id` (messages + timeline), `POST /api/ops/conversations/:id/takeover` and `/release`, `POST /api/ops/conversations/:id/send` (blocked after STOP), and `GET /api/ops/metrics` (contacted, resolved, rescued %, median time to resolve, LLM ₹ cost per rescued shipment). Protect `/api/ops/*` with a simple login: `POST /api/ops/login` checks OPS_USER / OPS_PASSWORD env vars and returns a signed token (HMAC with OPS_SECRET, 12 h expiry); the other ops routes need `Authorization: Bearer <token>`. No cookies, because the console runs on Vercel and the API on Render (different sites). Extend the CORS hook in src/demo.ts to `/api/ops/*` and allow the `authorization` header. Add OPS_USER, OPS_PASSWORD and OPS_SECRET to render.yaml (sync: false) and .env.example, and tell me to set them in Render → Environment. Add tests. Commit with clear messages.
+Done early, on 22 Dec (poller, webhook, `/api/ops/*`, metrics, tests). Go straight to the next task.
 
 ## Thu 24 Dec: ops console + customer chat UI
 

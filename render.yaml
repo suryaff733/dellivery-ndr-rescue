@@ -19,6 +19,14 @@ services:
         value: https://d2fx6o52qv8n2b.cloudfront.net
       - key: EVAL_HOOKS_ENABLED
         value: "true"
+      - key: POLLER_ENABLED
+        value: "true"
+      - key: OPS_USER
+        value: ops
+      - key: OPS_PASSWORD # Render makes one up; read it under Environment
+        generateValue: true
+      - key: OPS_SECRET # signs console login tokens
+        generateValue: true
       - key: DATABASE_URL # Neon connection string
         sync: false
       - key: GEMINI_API_KEY

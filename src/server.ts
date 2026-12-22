@@ -3,11 +3,14 @@ import { config } from './config.js';
 import { RescueService } from './service.js';
 import { TmsError } from './tms/client.js';
 import { registerCors, registerDemoRoutes } from './demo.js';
+import { registerWebhook, type IntakeStatus } from './intake.js';
+import { registerOpsRoutes } from './ops.js';
 
 export interface HealthInfo {
   db: 'postgres' | 'memory';
   dbHost: string | null;
   dbError: string | null;
+  poller?: IntakeStatus;
 }
 
 export async function buildServer(service: RescueService, health: HealthInfo = { db: 'memory', dbHost: null, dbError: null }) {
@@ -17,6 +20,7 @@ export async function buildServer(service: RescueService, health: HealthInfo = {
   registerCors(app);
   // Preflight requests need a matching route; the CORS hook answers them first.
   app.options('/api/demo/*', async (_req, reply) => reply.code(204).send());
+  app.options('/api/ops/*', async (_req, reply) => reply.code(204).send());
 
   app.get('/health', async () => ({ ok: true, ...health }));
 
@@ -47,6 +51,8 @@ export async function buildServer(service: RescueService, health: HealthInfo = {
   }
 
   registerDemoRoutes(app, service);
+  registerOpsRoutes(app, service);
+  registerWebhook(app, service);
 
   return app;
 }

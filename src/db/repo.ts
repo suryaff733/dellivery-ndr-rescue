@@ -7,7 +7,15 @@ export interface ConversationFilter {
   reason?: string;
   brand?: string;
   language?: string;
+  source?: string;
   limit?: number;
+}
+
+/** A conversation with its first message and events, stored together or not at all. */
+export interface NewConversation {
+  conv: Conversation;
+  messages: ChatMessage[];
+  events: TimelineEvent[];
 }
 
 export interface StoredConversation {
@@ -19,7 +27,11 @@ export interface StoredConversation {
 export interface Repo {
   insertConversation(conv: Conversation, tmsKey: string): Promise<void>;
   getConversation(id: string): Promise<StoredConversation | null>;
-  findOpenByNdr(ndrId: string): Promise<StoredConversation | null>;
+  findOpenByNdr(ndrId: string, tmsKey: string): Promise<StoredConversation | null>;
+  /** NDR ids that must not be contacted: already have a conversation, or the shipment's customer sent STOP. */
+  ndrsToSkip(ndrs: Array<{ ndrId: string; awb: string }>, tmsKey: string): Promise<Set<string>>;
+  /** Inserts many at once; NDRs that already have a conversation are left alone. Returns the ids created. */
+  insertNew(items: NewConversation[], tmsKey: string): Promise<Set<string>>;
   saveConversation(conv: Conversation): Promise<void>;
   addMessages(msgs: ChatMessage[]): Promise<void>;
   addEvents(events: TimelineEvent[]): Promise<void>;
@@ -48,6 +60,9 @@ CREATE TABLE IF NOT EXISTS conversations (
 CREATE INDEX IF NOT EXISTS conversations_state_idx ON conversations (state);
 CREATE INDEX IF NOT EXISTS conversations_ndr_idx ON conversations (ndr_id);
 CREATE INDEX IF NOT EXISTS conversations_awb_idx ON conversations (awb);
+-- One conversation per NDR, whichever of poller, webhook or demo sees it first.
+-- Eval conversations are exempt: the grader may start the same AWB more than once.
+CREATE UNIQUE INDEX IF NOT EXISTS conversations_one_per_ndr ON conversations (tms_key, ndr_id) WHERE source <> 'eval';
 
 CREATE TABLE IF NOT EXISTS messages (
   id              BIGSERIAL PRIMARY KEY,
@@ -96,18 +111,51 @@ export class PgRepo implements Repo {
     return r.rows[0] ? { conv: r.rows[0].data as Conversation, tmsKey: r.rows[0].tms_key as string } : null;
   }
 
-  async findOpenByNdr(ndrId: string) {
+  async findOpenByNdr(ndrId: string, tmsKey: string) {
     const r = await this.pool.query(
-      `SELECT data, tms_key FROM conversations WHERE ndr_id=$1 ORDER BY created_at DESC LIMIT 1`,
-      [ndrId],
+      `SELECT data, tms_key FROM conversations WHERE ndr_id=$1 AND tms_key=$2 ORDER BY created_at DESC LIMIT 1`,
+      [ndrId, tmsKey],
     );
     return r.rows[0] ? { conv: r.rows[0].data as Conversation, tmsKey: r.rows[0].tms_key as string } : null;
   }
 
+  async ndrsToSkip(ndrs: Array<{ ndrId: string; awb: string }>, tmsKey: string) {
+    const r = await this.pool.query(
+      `SELECT ndr_id, awb, state FROM conversations WHERE tms_key=$1 AND (ndr_id = ANY($2) OR (state='opted_out' AND awb = ANY($3)))`,
+      [tmsKey, ndrs.map((n) => n.ndrId), ndrs.map((n) => n.awb)],
+    );
+    const known = new Set(r.rows.map((x) => x.ndr_id as string));
+    const stopped = new Set(r.rows.filter((x) => x.state === 'opted_out').map((x) => x.awb as string));
+    return new Set(ndrs.filter((n) => known.has(n.ndrId) || stopped.has(n.awb)).map((n) => n.ndrId));
+  }
+
+  async insertNew(items: NewConversation[], tmsKey: string) {
+    // One statement: a page of 50 costs one round trip, and a crash can't leave a chat without its first message.
+    const r = await this.pool.query(
+      `WITH ins AS (
+         INSERT INTO conversations (id, awb, ndr_id, brand, reason_code, language, state, source, tms_key, data)
+         SELECT c->>'id', c->>'awb', c->>'ndrId', c->>'brand', c->>'reason', c->>'language', c->>'state', c->>'source', $1, c
+         FROM jsonb_array_elements($2::jsonb) AS c
+         ON CONFLICT DO NOTHING RETURNING id
+       ), msg AS (
+         INSERT INTO messages (conversation_id, role, text, at)
+         SELECT m->>'conversationId', m->>'role', m->>'text', (m->>'at')::timestamptz
+         FROM jsonb_array_elements($3::jsonb) WITH ORDINALITY AS t(m, n) JOIN ins ON ins.id = m->>'conversationId' ORDER BY n
+       ), evt AS (
+         INSERT INTO events (awb, conversation_id, type, detail, at)
+         SELECT e->>'awb', e->>'conversationId', e->>'type', e->'detail', (e->>'at')::timestamptz
+         FROM jsonb_array_elements($4::jsonb) WITH ORDINALITY AS t(e, n) JOIN ins ON ins.id = e->>'conversationId' ORDER BY n
+       )
+       SELECT id FROM ins`,
+      [tmsKey, JSON.stringify(items.map((i) => i.conv)), JSON.stringify(items.flatMap((i) => i.messages)), JSON.stringify(items.flatMap((i) => i.events))],
+    );
+    return new Set(r.rows.map((x) => x.id as string));
+  }
+
   async saveConversation(conv: Conversation) {
     await this.pool.query(
-      `UPDATE conversations SET language=$2, state=$3, data=$4, updated_at=now() WHERE id=$1`,
-      [conv.id, conv.language, conv.state, conv],
+      `UPDATE conversations SET language=$2, state=$3, source=$4, data=$5, updated_at=now() WHERE id=$1`,
+      [conv.id, conv.language, conv.state, conv.source, conv],
     );
   }
 
@@ -126,7 +174,7 @@ export class PgRepo implements Repo {
   async listConversations(f: ConversationFilter) {
     const where: string[] = [];
     const args: unknown[] = [];
-    for (const [col, val] of [['state', f.state], ['reason_code', f.reason], ['brand', f.brand], ['language', f.language]] as const) {
+    for (const [col, val] of [['state', f.state], ['reason_code', f.reason], ['brand', f.brand], ['language', f.language], ['source', f.source]] as const) {
       if (val) {
         args.push(val);
         where.push(`${col}=$${args.length}`);
@@ -182,8 +230,23 @@ export class MemoryRepo implements Repo {
     const s = this.convs.get(id);
     return s ? { conv: structuredClone(s.conv), tmsKey: s.tmsKey } : null;
   }
-  async findOpenByNdr(ndrId: string) {
-    const all = [...this.convs.values()].filter((s) => s.conv.ndrId === ndrId);
+  async ndrsToSkip(ndrs: Array<{ ndrId: string; awb: string }>, tmsKey: string) {
+    const mine = [...this.convs.values()].filter((s) => s.tmsKey === tmsKey).map((s) => s.conv);
+    return new Set(ndrs.filter((n) => mine.some((c) => c.ndrId === n.ndrId || (c.awb === n.awb && c.state === 'opted_out'))).map((n) => n.ndrId));
+  }
+  async insertNew(items: NewConversation[], tmsKey: string) {
+    const created = new Set<string>();
+    for (const i of items) {
+      if ([...this.convs.values()].some((s) => s.tmsKey === tmsKey && s.conv.ndrId === i.conv.ndrId && s.conv.source !== 'eval')) continue;
+      this.convs.set(i.conv.id, { conv: structuredClone(i.conv), tmsKey });
+      this.messages.push(...i.messages);
+      this.events.push(...i.events);
+      created.add(i.conv.id);
+    }
+    return created;
+  }
+  async findOpenByNdr(ndrId: string, tmsKey: string) {
+    const all = [...this.convs.values()].filter((s) => s.conv.ndrId === ndrId && s.tmsKey === tmsKey);
     const s = all[all.length - 1];
     return s ? { conv: structuredClone(s.conv), tmsKey: s.tmsKey } : null;
   }
@@ -200,7 +263,7 @@ export class MemoryRepo implements Repo {
   async listConversations(f: ConversationFilter) {
     return [...this.convs.values()]
       .map((s) => s.conv)
-      .filter((c) => (!f.state || c.state === f.state) && (!f.reason || c.reason === f.reason) && (!f.brand || c.brand === f.brand) && (!f.language || c.language === f.language))
+      .filter((c) => (!f.state || c.state === f.state) && (!f.reason || c.reason === f.reason) && (!f.brand || c.brand === f.brand) && (!f.language || c.language === f.language) && (!f.source || c.source === f.source))
       .slice(0, f.limit ?? 200);
   }
   async getMessages(id: string) {

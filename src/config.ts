@@ -20,5 +20,13 @@ export const config = {
   reminderAfterMin: num('REMINDER_AFTER_MIN', 30),
   handoffAfterMin: num('HANDOFF_AFTER_MIN', 60),
   // The sandbox allows 30 requests/minute per key; stay a little under it.
+  // Production intake: walk the open NDR feed and contact everyone new.
+  pollerEnabled: process.env.POLLER_ENABLED === 'true',
+  pollEveryMs: num('POLL_EVERY_SEC', 60) * 1000,
+  // Pause between feed pages, so a sweep uses about half the TMS rate limit and live chats get the rest.
+  pollPageGapMs: num('POLL_PAGE_GAP_MS', 4000),
+  opsUser: process.env.OPS_USER ?? '',
+  opsPassword: process.env.OPS_PASSWORD ?? '',
+  opsSecret: process.env.OPS_SECRET ?? '',
   tmsRequestsPerMinute: num('TMS_REQUESTS_PER_MINUTE', 28),
 };

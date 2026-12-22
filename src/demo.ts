@@ -8,7 +8,7 @@ const LANGS = ['en', 'hinglish', 'hi', 'ta'];
 const DEMO_NAMES = ['Asha Verma', 'Ravi Kumar', 'Meena Iyer', 'Arjun Singh', 'Priya Nair'];
 
 /** Small per-IP limit so the public demo can't flood the TMS sandbox. */
-class IpLimiter {
+export class IpLimiter {
   private hits = new Map<string, number[]>();
   constructor(private readonly max: number, private readonly windowMs: number) {}
   allow(ip: string) {
@@ -42,7 +42,7 @@ export function registerDemoRoutes(app: FastifyInstance, service: RescueService)
     try {
       const tms = service.tms(config.tmsApiKey);
       const ndr = await tms.createSandboxNdr({ reason_code: reason, language, customer_name: DEMO_NAMES[Math.floor(Math.random() * DEMO_NAMES.length)] });
-      const { conv, messages } = await service.startConversation(ndr, config.tmsApiKey, 'sandbox');
+      const { conv, messages } = await service.startDemo(ndr, config.tmsApiKey);
       return { conversation_id: conv.id, awb: conv.awb, reason: conv.reason, language: conv.language, messages: messages.map((text) => ({ text })) };
     } catch (err) {
       if (err instanceof TmsError) return reply.code(err.status).send({ error: err.message });
@@ -99,12 +99,12 @@ export function registerCors(app: FastifyInstance) {
   const ok = (origin: string) => allowed.includes(origin) || /^https:\/\/[a-z0-9-]+\.vercel\.app$/.test(origin) || /^http:\/\/localhost(:\d+)?$/.test(origin);
   app.addHook('onRequest', async (req, reply) => {
     const origin = req.headers.origin;
-    if (!origin || !ok(origin) || !(req.url.startsWith('/api/demo') || req.url === '/health')) return;
+    if (!origin || !ok(origin) || !(req.url.startsWith('/api/demo') || req.url.startsWith('/api/ops') || req.url === '/health')) return;
     reply.header('Access-Control-Allow-Origin', origin);
     reply.header('Vary', 'Origin');
     if (req.method === 'OPTIONS') {
       reply.header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-      reply.header('Access-Control-Allow-Headers', 'content-type');
+      reply.header('Access-Control-Allow-Headers', 'content-type, authorization');
       reply.header('Access-Control-Max-Age', '86400');
       return reply.code(204).send();
     }

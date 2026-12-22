@@ -29,7 +29,7 @@ TMS NDR feed ──poll──▶ conversation engine ──▶ customer chat (Wh
 | M2 | TMS client: retries + backoff, rate limit, pagination, idempotent writes | ✅ tested |
 | M3 | Conversation agent: per-reason flow, language match, confirm-back, one reminder, polite close | ✅ |
 | M4 | Write-back + per-shipment timeline | ✅ write-back + timeline storage; timeline view in console 🚧 |
-| M5 | Ops console: list, filters, conversation view, takeover, metrics | 🚧 |
+| M5 | Ops console: list, filters, conversation view, takeover, metrics | API ✅ (`/api/ops/*`, `src/ops.ts`); web page 🚧 |
 | M6 | Safety: PII masking, no promises, STOP opt-out | ✅ |
 | G1 | Eval harness on 300 samples + ₹ cost per rescue | ✅ (`npm run eval`) |
 | G2 | Per-brand config | 🚧 |
@@ -55,6 +55,10 @@ POST /api/eval/conversations/{id}/messages   {"text"}           -> {"messages":[
 ```
 
 The second call returns only after any TMS write-back has finished.
+
+## Intake
+
+A poller (`src/intake.ts`) reads every page of the open NDR feed and opens one conversation per NDR. The TMS webhook (`POST /webhooks/tms`) is a faster path, but it can drop events, so the poller is the source of truth. A unique index in Postgres stops the two from contacting anyone twice, and a shipment whose customer sent STOP is never contacted again. Pages are read 4 s apart, so a sweep uses about half of the 30 requests/minute and live chats get the rest.
 
 ## Run locally
 

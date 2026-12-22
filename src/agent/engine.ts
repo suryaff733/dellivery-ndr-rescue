@@ -72,7 +72,9 @@ export async function handleCustomerMessage(conv: Conversation, text: string, de
   conv.lastCustomerAt = now.toISOString();
 
   // Legal: after STOP we never send anything again. A desk takeover silences the bot.
-  if (conv.state === 'opted_out' || conv.humanTakeover) return step;
+  // STOP still counts while a person has the chat, so the opt-out always reaches the TMS.
+  if (conv.state === 'opted_out') return step;
+  if (conv.humanTakeover && understandByRules(text, { todayWeekday: 0, awaitingConfirm: false, awaitingPincode: false })?.intent !== 'stop') return step;
 
   const detected = detectLanguage(text);
   if (detected) conv.language = detected;

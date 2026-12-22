@@ -1,6 +1,7 @@
 import { config } from './config.js';
 import { describeDb } from './db/url.js';
 import { MemoryRepo, PgRepo, type Repo } from './db/repo.js';
+import { NdrPoller } from './intake.js';
 import { buildServer, type HealthInfo } from './server.js';
 import { RescueService } from './service.js';
 
@@ -37,6 +38,8 @@ async function main() {
     repo = new MemoryRepo();
   }
   const service = new RescueService({ repo });
+  const poller = new NdrPoller(service, config.tmsApiKey);
+  health.poller = poller.status;
   const app = await buildServer(service, health);
 
   // Reminder / hand-off loop. Runs every minute.
@@ -45,6 +48,9 @@ async function main() {
   }, 60_000).unref();
 
   await app.listen({ port: config.port, host: '0.0.0.0' });
+
+  // Without a database a restart would forget who was contacted and message everyone again.
+  if (config.pollerEnabled && config.tmsApiKey && health.db === 'postgres') poller.start((msg) => app.log.info(msg));
 }
 
 main().catch((err) => {
