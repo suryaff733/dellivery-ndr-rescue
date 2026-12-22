@@ -104,12 +104,12 @@
     const pct = (v) => (v === null ? '–' : `${v}%`);
     const mins = m.median_minutes_to_resolve;
     const items = [
+      ['Orders rescued', m.rescued.toLocaleString('en-IN'), `${pct(m.rescued_pct_of_replied)} of customers who replied`],
       ['Contacted', m.contacted.toLocaleString('en-IN'), `${m.replied.toLocaleString('en-IN')} replied`],
       ['Resolved', m.resolved.toLocaleString('en-IN'), `${m.by_outcome.rto || 0} returned`],
-      ['Rescued, of replied', pct(m.rescued_pct_of_replied), `${m.rescued} orders saved`],
-      ['Rescued, of contacted', pct(m.rescued_pct_of_contacted), 'includes silent customers'],
-      ['Median time to resolve', mins === null ? '–' : mins < 1 ? 'Under 1 min' : mins < 90 ? `${mins} min` : `${(mins / 60).toFixed(1)} h`, 'target under 2 h'],
-      ['LLM cost per rescue', m.llm_cost_inr_per_rescue === null ? '–' : `₹${m.llm_cost_inr_per_rescue.toFixed(3)}`, 'limit ₹10'],
+      ['Rescue rate', pct(m.rescued_pct_of_contacted), 'of everyone contacted'],
+      ['Time to resolve', mins === null ? '–' : mins < 1 ? 'Under 1 min' : mins < 90 ? `${mins} min` : `${(mins / 60).toFixed(1)} h`, 'median, target under 2 h'],
+      ['AI cost per rescue', m.llm_cost_inr_per_rescue === null ? '–' : `₹${m.llm_cost_inr_per_rescue.toFixed(3)}`, 'limit ₹10'],
     ];
     $('metrics').replaceChildren(...items.map(([label, value, note]) => { const d = el('div'); d.append(el('span', '', label), el('b', '', value), el('span', '', note)); return d; }));
   }
@@ -121,8 +121,8 @@
       const li = el('li'), b = el('button');
       b.type = 'button'; b.dataset.id = c.id; b.setAttribute('aria-current', String(c.id === selected));
       const row = el('span', 'row');
-      row.append(el('b', '', `${c.customer} · ${c.brand}`), el('span', `tag ${c.state}`, c.human_takeover ? 'With the desk' : STATE[c.state] || c.state));
-      b.append(row, el('span', 'meta', `${REASON[c.reason] || c.reason} · ${c.city} · ${LANG[c.language] || c.language}`),
+      row.append(el('b', '', c.customer), el('span', `tag ${c.human_takeover ? 'with-desk' : c.state}`, c.human_takeover ? 'With the desk' : STATE[c.state] || c.state));
+      b.append(row, el('span', 'meta', `${c.brand}, ${c.city}. ${REASON[c.reason] || c.reason}, ${LANG[c.language] || c.language}`),
         el('span', 'meta', `${c.awb} · ${outcome(c.outcome) || when(c.last_customer_at || c.last_agent_at || c.created_at)}`));
       b.onclick = () => open(c.id);
       li.append(b); return li;
@@ -161,7 +161,7 @@
 
     $('timeline').replaceChildren(...timeline.map((t) => {
       const li = el('li'), note = eventNote(t);
-      li.append(el('time', '', when(t.at)), document.createTextNode((EVENT[t.type] || t.type) + (note ? `: ${note}` : '')));
+      li.append(document.createTextNode((EVENT[t.type] || t.type) + (note ? `: ${note}` : '')), el('time', '', when(t.at)));
       return li;
     }));
   }

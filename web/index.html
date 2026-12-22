@@ -5,86 +5,87 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Dellivery NDR Rescue · live demo</title>
   <meta name="description" content="An agent that rescues failed COD deliveries over chat in English, Hinglish, Hindi and Tamil, and writes the outcome back to the TMS." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox='0 0 32 32' xmlns='http://www.w3.org/2000/svg'%3E%3Crect width='32' height='32' rx='9' fill='%23ffc21a'/%3E%3Cpath d='M7 12.5 16 8l9 4.5v9L16 26l-9-4.5zM7 12.5l9 4.5 9-4.5M16 17v9M11.5 10.2l9 4.6' fill='none' stroke='%23161a2b' stroke-width='1.9' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <header class="top">
-    <div class="brand"><span class="logo">D</span> Dellivery <b>NDR Rescue</b></div>
-    <nav><a href="console.html">Ops console</a></nav>
-    <div class="api" id="api"><span class="dot"></span><span id="apiText">Checking API…</span></div>
+    <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#ffc21a"/><path d="M7 12.5 16 8l9 4.5v9L16 26l-9-4.5zM7 12.5l9 4.5 9-4.5M16 17v9M11.5 10.2l9 4.6" fill="none" stroke="#161a2b" stroke-width="1.9" stroke-linejoin="round"/></svg>Dellivery <span>NDR Rescue</span></div>
+    <div class="api" id="api" role="status"><i></i><span id="apiText">Checking…</span></div>
+    <a href="console.html">Ops console</a>
   </header>
 
-  <main>
+  <main class="demo">
     <section class="intro">
-      <h1>Rescue a failed delivery, live</h1>
-      <p>Pick why the courier failed and the customer's language. The agent opens the chat on WhatsApp-style messaging, understands the reply, and writes the result back to the shipment system. Every write is real: it lands in the TMS sandbox you see on the right.</p>
-      <form id="setup" class="setup">
-        <label>Failure reason
-          <select id="reason">
-            <option value="CUSTOMER_NOT_REACHABLE">Customer not reachable</option>
-            <option value="ADDRESS_ISSUE">Address issue</option>
-            <option value="COD_NOT_READY">Cash not ready (COD)</option>
-            <option value="FUTURE_DELIVERY_REQUESTED">Asked for a later day</option>
-            <option value="CUSTOMER_REFUSED">Customer refused</option>
-          </select>
-        </label>
-        <label>Language
-          <select id="language">
-            <option value="en">English</option>
-            <option value="hinglish">Hinglish</option>
-            <option value="hi">हिन्दी</option>
-            <option value="ta">தமிழ்</option>
-          </select>
-        </label>
-        <button type="submit" id="startBtn">Start chat</button>
+      <h1>One chat turns a failed delivery into a new one</h1>
+      <p class="lede">Pick what went wrong, then reply as the customer. The agent sorts it out and updates the real shipment record in the TMS sandbox.</p>
+      <form id="setup">
+        <fieldset><legend>Why did the delivery fail?</legend><div class="pick">
+          <label><input type="radio" name="reason" value="CUSTOMER_NOT_REACHABLE" checked /><span>Not reachable</span></label>
+          <label><input type="radio" name="reason" value="ADDRESS_ISSUE" /><span>Wrong address</span></label>
+          <label><input type="radio" name="reason" value="COD_NOT_READY" /><span>Cash not ready</span></label>
+          <label><input type="radio" name="reason" value="FUTURE_DELIVERY_REQUESTED" /><span>Wants a later day</span></label>
+          <label><input type="radio" name="reason" value="CUSTOMER_REFUSED" /><span>Refused the parcel</span></label>
+        </div></fieldset>
+        <fieldset><legend>Customer's language</legend><div class="pick">
+          <label><input type="radio" name="language" value="en" checked /><span>English</span></label>
+          <label><input type="radio" name="language" value="hinglish" /><span>Hinglish</span></label>
+          <label><input type="radio" name="language" value="hi" /><span lang="hi">हिन्दी</span></label>
+          <label><input type="radio" name="language" value="ta" /><span lang="ta">தமிழ்</span></label>
+        </div></fieldset>
+        <button type="submit" class="primary" id="startBtn">Start chat</button>
       </form>
-      <p class="hint" id="coldHint" hidden>The API is on a free server that may be waking up. The first chat can take up to a minute.</p>
+      <p class="hint" id="coldHint" hidden>The server is waking up. The first chat can take up to a minute.</p>
     </section>
 
-    <section class="stage">
-      <div class="phone">
-        <div class="chat-head">
-          <div class="avatar">D</div>
-          <div><div class="who">Dellivery</div><div class="sub" id="chatSub">Start a chat to begin</div></div>
-        </div>
-        <div class="chat" id="chat" aria-live="polite">
-          <div class="empty">Choose a scenario and press <b>Start chat</b>.</div>
-        </div>
-        <div class="chips" id="chips"></div>
-        <form class="composer" id="composer">
-          <input id="text" autocomplete="off" placeholder="Type as the customer…" disabled maxlength="1000" />
-          <button id="sendBtn" disabled aria-label="Send">➤</button>
-        </form>
+    <section class="phone" id="phone" aria-label="Customer chat">
+      <div class="chat-head"><b>Dellivery</b><span id="chatSub">Example chat</span></div>
+      <div class="chat" id="chat" aria-live="polite">
+        <div class="msg agent">Namaste Asha, Dellivery se. Aaj aapka order deliver karne aaye the par aap se baat nahi ho payi. Kab dobara aayein?</div>
+        <div class="msg customer">Kal shaam ko bhej do</div>
+        <div class="msg agent">Kal shaam (4-8) ko delivery karenge. Sahi hai? (haan/nahi)</div>
+        <div class="msg customer">Haan</div>
+        <div class="msg agent">Ho gaya. Aapki delivery book hai. Cash ready rakhiye.</div>
       </div>
+      <div class="chips" id="chips"></div>
+      <form class="composer" id="composer">
+        <input id="text" autocomplete="off" aria-label="Reply as the customer" placeholder="Start a chat to reply" disabled maxlength="1000" />
+        <button id="sendBtn" disabled aria-label="Send"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.6 21 12 3.4 3.4 3 10l11 2-11 2z"/></svg></button>
+      </form>
+    </section>
 
-      <aside class="tms">
-        <h2>What the TMS shows now</h2>
+    <aside class="label" aria-label="Shipment record">
+      <div class="label-in">
+        <h2>Shipment in the TMS</h2>
+        <div class="stamp" id="stamp">No shipment yet</div>
+        <svg class="bars" id="bars" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <div class="awb" id="fAwb">AWB</div>
         <dl class="facts">
-          <div><dt>AWB</dt><dd id="fAwb">—</dd></div>
-          <div><dt>Shipment status</dt><dd id="fStatus">—</dd></div>
-          <div><dt>Next attempt</dt><dd id="fNext">—</dd></div>
-          <div><dt>Payment</dt><dd id="fPay">—</dd></div>
-          <div><dt>Pincode</dt><dd id="fPin">—</dd></div>
-          <div><dt>Opted out</dt><dd id="fOpt">—</dd></div>
-          <div><dt>Conversation</dt><dd id="fState">—</dd></div>
+          <div><dt>Next attempt</dt><dd id="fNext">–</dd></div>
+          <div><dt>Payment</dt><dd id="fPay">–</dd></div>
+          <div><dt>Pincode</dt><dd id="fPin">–</dd></div>
+          <div><dt>Messages</dt><dd id="fOpt">–</dd></div>
+          <div><dt>Chat</dt><dd id="fState">–</dd></div>
         </dl>
         <h3>Timeline</h3>
-        <ol class="timeline" id="timeline"><li class="muted">Nothing yet</li></ol>
-        <p class="note">Replies come only from reviewed templates. The language model, when used, only classifies the message, and sees it with phone numbers and emails masked. The customer's name and the address on file never go to it.</p>
-      </aside>
-    </section>
-
-    <section class="how">
-      <h2>What to try</h2>
-      <ul>
-        <li><b>Say "yes" twice.</b> The delivery is booked once: every write carries an idempotency key, and the agent checks the TMS before retrying.</li>
-        <li><b>Ask for Sunday</b>, or a week away. The agent offers the allowed days instead.</li>
-        <li><b>Send a wrong pincode</b> like 41102. It asks again before writing anything.</li>
-        <li><b>Ask for a discount.</b> It won't promise refunds or discounts.</li>
-        <li><b>Send STOP.</b> The customer is opted out in the TMS, and the bot stays silent after that.</li>
-      </ul>
-    </section>
+        <ol class="timeline" id="timeline"><li>Starts with your chat</li></ol>
+      </div>
+    </aside>
   </main>
+
+  <section class="try">
+    <h2>Try to trip it up</h2>
+    <ul>
+      <li><b>Say yes twice</b>The delivery is still booked only once.</li>
+      <li><b>Ask for Sunday</b>It offers the days the courier does run.</li>
+      <li><b>Send a wrong pincode</b>Try 41102. It asks again before saving.</li>
+      <li><b>Ask for a discount</b>It never promises money off or refunds.</li>
+      <li><b>Send STOP</b>The customer is opted out and the bot goes quiet.</li>
+    </ul>
+    <p>Every reply comes from a reviewed template. If a language model is needed, it only sorts the message, with numbers and emails masked. It never gets the customer's name or the address on file.</p>
+  </section>
 
   <footer>Built for India AI Open · <a href="https://github.com/suryaff733/dellivery-ndr-rescue">Source on GitHub</a></footer>
 

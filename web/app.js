@@ -9,8 +9,8 @@
     FUTURE_DELIVERY_REQUESTED: 'Later day requested', CUSTOMER_REFUSED: 'Customer refused',
   };
   const STATE_LABEL = {
-    awaiting_reply: 'Waiting for customer', collecting: 'Collecting details', awaiting_confirm: 'Waiting for confirmation',
-    resolved: 'Resolved ✅', closed: 'Closed', opted_out: 'Opted out (STOP)', handed_off: 'Handed to support desk',
+    awaiting_reply: 'Waiting for a reply', collecting: 'Talking', awaiting_confirm: 'Waiting for a yes',
+    resolved: 'Resolved', closed: 'Closed', opted_out: 'Stopped', handed_off: 'With the support desk',
   };
   // Suggested customer replies per language and reason.
   const SUGGEST = {
@@ -28,7 +28,6 @@
   }
 
   function bubble(role, t) {
-    chat.querySelector('.empty')?.remove();
     const d = document.createElement('div');
     d.className = `msg ${role}`;
     d.textContent = t;
@@ -37,9 +36,9 @@
   }
   function typing(on) {
     chat.querySelector('.typing')?.remove();
-    if (on) { const d = document.createElement('div'); d.className = 'typing'; d.textContent = 'Dellivery is typing…'; chat.appendChild(d); chat.scrollTop = chat.scrollHeight; }
+    if (on) { const d = document.createElement('div'); d.className = 'typing'; d.setAttribute('aria-label', 'Dellivery is typing'); d.innerHTML = '<i></i><i></i><i></i>'; chat.appendChild(d); chat.scrollTop = chat.scrollHeight; }
   }
-  function setBusy(b) { busy = b; sendBtn.disabled = b || !convId; text.disabled = !convId; chips.querySelectorAll('button').forEach((x) => (x.disabled = b)); }
+  function setBusy(b) { busy = b; sendBtn.disabled = b || !convId; text.disabled = !convId; text.placeholder = convId ? 'Reply as the customer' : 'Start a chat to reply'; chips.querySelectorAll('button').forEach((x) => (x.disabled = b)); }
 
   function renderChips(lang, reason) {
     const s = SUGGEST[lang] || SUGGEST.en;
@@ -54,6 +53,33 @@
     });
   }
 
+  // One word for where the parcel stands, stamped on the label.
+  function stamp(sh) {
+    const did = (e) => sh.timeline.some((t) => t.event === e);
+    const [text, tone] = sh.status === 'REATTEMPT_SCHEDULED' ? ['Rebooked', 'good']
+      : sh.status === 'RTO_CONFIRMED' ? ['Going back', 'plain']
+      : /PREPAID/.test(sh.payment_mode) ? ['Paying online', 'good']
+      : did('ADDRESS_UPDATED') ? ['Address fixed', 'good']
+      : sh.opted_out ? ['Opted out', 'plain']
+      : sh.status === 'NDR' ? ['Delivery failed', 'bad'] : [words(sh.status), 'plain'];
+    const el = $('stamp');
+    if (el.textContent === text) return;
+    el.textContent = text; el.className = `stamp ${tone}`; void el.offsetWidth; el.classList.add('hit');
+  }
+  // Decorative barcode; the bar widths come from the AWB.
+  function drawBars(awb) {
+    let x = 0, out = '';
+    for (const ch of awb) {
+      const c = ch.charCodeAt(0);
+      for (let i = 0; i < 3; i++) { const w = 1 + ((c >> (i * 2)) & 3); out += `<rect x="${x}" width="${w}" height="10"/>`; x += w + 1 + ((c >> i) & 1); }
+    }
+    const b = $('bars');
+    b.setAttribute('viewBox', `0 0 ${x - 1} 10`); b.setAttribute('fill', 'currentColor'); b.innerHTML = out;
+  }
+  const words = (s) => { const t = s.replaceAll('_', ' ').toLowerCase(); return t[0].toUpperCase() + t.slice(1); };
+  const EVENT = { DELIVERY_FAILED: 'Delivery failed', REATTEMPT_SCHEDULED: 'New delivery booked', ADDRESS_UPDATED: 'Address updated', PAYMENT_LINK_SENT: 'Payment link sent', RTO_CONFIRMED: 'Return to seller confirmed', CUSTOMER_OPTED_OUT: 'Customer opted out' };
+  const PAY = { COD: 'Cash on delivery', PREPAID_PENDING: 'Online, link sent', PREPAID: 'Paid online' };
+
   function setFact(id, value) {
     const el = $(id);
     if (el.textContent !== value) { el.textContent = value; el.classList.remove('changed'); void el.offsetWidth; el.classList.add('changed'); }
@@ -65,21 +91,21 @@
     if (!convId) return;
     try {
       const s = await api(`/api/demo/conversations/${convId}`);
-      setFact('fAwb', s.awb);
+      if ($('fAwb').textContent !== s.awb) { $('fAwb').textContent = s.awb; drawBars(s.awb); }
       setFact('fState', STATE_LABEL[s.state] || s.state);
       const sh = s.shipment;
       if (sh) {
-        setFact('fStatus', sh.status.replaceAll('_', ' '));
-        setFact('fNext', sh.next_attempt ? `${fmtDate(sh.next_attempt.date)} · ${sh.next_attempt.slot}` : '—');
-        setFact('fPay', sh.payment_mode.replaceAll('_', ' '));
-        setFact('fPin', sh.pincode || '—');
-        setFact('fOpt', sh.opted_out ? 'Yes' : 'No');
+        stamp(sh);
+        setFact('fNext', sh.next_attempt ? `${fmtDate(sh.next_attempt.date)}, ${sh.next_attempt.slot}` : 'None');
+        setFact('fPay', PAY[sh.payment_mode] || words(sh.payment_mode));
+        setFact('fPin', sh.pincode || '–');
+        setFact('fOpt', sh.opted_out ? 'Stopped by customer' : 'Allowed');
         const tl = $('timeline');
         tl.innerHTML = '';
-        (sh.timeline.length ? sh.timeline : [{ event: 'Nothing yet' }]).forEach((t) => {
+        (sh.timeline.length ? sh.timeline : [{ event: 'NOTHING_YET' }]).forEach((t) => {
           const li = document.createElement('li');
+          li.appendChild(document.createTextNode(EVENT[t.event] || words(t.event)));
           if (t.at) { const tm = document.createElement('time'); tm.textContent = fmtTime(t.at); li.appendChild(tm); }
-          li.appendChild(document.createTextNode(t.event.replaceAll('_', ' ')));
           tl.appendChild(li);
         });
       }
@@ -124,33 +150,37 @@
 
   $('setup').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const reason = $('reason').value, language = $('language').value;
+    const pick = new FormData(e.target), reason = pick.get('reason'), language = pick.get('language');
     startBtn.disabled = true; startBtn.textContent = 'Starting…';
     const slow = setTimeout(() => ($('coldHint').hidden = false), 4000);
-    chat.innerHTML = ''; convId = null; shown = ''; setBusy(true); typing(true);
+    chat.innerHTML = ''; chips.innerHTML = ''; convId = null; shown = ''; setBusy(true); typing(true);
+    $('chatSub').textContent = 'Opening a new shipment…';
+    if (matchMedia('(max-width: 1080px)').matches) $('phone').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     try {
       const r = await api('/api/demo/start', { method: 'POST', body: JSON.stringify({ reason, language }) });
       convId = r.conversation_id;
       typing(false);
-      $('chatSub').textContent = `${REASON_LABEL[r.reason] || r.reason} · AWB ${r.awb}`;
+      $('chatSub').textContent = REASON_LABEL[r.reason] || r.reason;
       r.messages.forEach((m) => bubble('agent', m.text));
       renderChips(language, reason);
       setBusy(false); text.focus();
       refresh();
     } catch (err) {
-      typing(false); bubble('system', `Couldn't start: ${err.message}`); setBusy(false);
+      typing(false); $('chatSub').textContent = 'No chat open'; bubble('system', `The chat didn't start. ${err.message}`); setBusy(false);
     }
     clearTimeout(slow); $('coldHint').hidden = true;
     startBtn.disabled = false; startBtn.textContent = 'New chat';
   });
   $('composer').addEventListener('submit', (e) => { e.preventDefault(); send(); });
 
+  drawBars('DELLIVERY');
+
   // API status
   (async () => {
     const el = $('api');
     try {
       const h = await fetch(API + '/health').then((r) => r.json());
-      el.classList.add('up'); $('apiText').textContent = h.db === 'postgres' ? 'API online · Postgres' : 'API online';
-    } catch { el.classList.add('down'); $('apiText').textContent = 'API unreachable'; }
+      el.classList.add('up'); $('apiText').textContent = 'Live';
+    } catch { el.classList.add('down'); $('apiText').textContent = 'Server unreachable'; }
   })();
 })();
