@@ -48,6 +48,26 @@ describe('conversation agent', () => {
     assert.deepEqual(fake.shipments.get(ndr.awb)!.next_attempt, { date: '2026-12-23', slot: 'evening' });
   });
 
+  it('takes "around 6 pm ok" as a yes to the evening we offered', async () => {
+    for (const reply of ['around 6 pm ok', '6 pm works for me', 'shaam 6 baje theek hai', 'शाम 6 बजे ठीक है', 'மாலை 6 மணி சரி']) {
+      const { fake, start } = setup();
+      const { ndr, say } = await start();
+      await say('Sorry, I missed the call. Tomorrow evening please');
+      await say(reply);
+      assert.deepEqual(fake.shipments.get(ndr.awb)!.next_attempt, { date: '2026-12-23', slot: 'evening' }, reply);
+    }
+  });
+
+  it('does not book on a question, a refusal or a different time', async () => {
+    for (const reply of ['is 6 pm ok?', '6 pm is not ok', '6 baje theek nahi hai', 'around 10 am ok', 'friday evening ok']) {
+      const { fake, start } = setup();
+      const { ndr, say } = await start();
+      await say('Tomorrow evening please');
+      await say(reply);
+      assert.equal(fake.writesFor(ndr.awb).length, 0, reply);
+    }
+  });
+
   it('never double-books when write responses are lost and the customer says yes twice', async () => {
     const { fake, start } = setup({ failRate: 0.3, lostResponseRate: 0.5 });
     const { ndr, say } = await start();

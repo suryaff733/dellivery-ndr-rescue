@@ -53,6 +53,15 @@ const NO = /^\s*(no|nope|wrong|not correct|nahi|nahin|galat|नहीं|गल�
 /** True if the customer starts by agreeing ("yes, cancel it"), even when more words follow. */
 export const startsWithYes = (text: string) => has(YES, text.normalize('NFC'));
 
+const YES_AT_END =
+  /(?<![\p{L}\p{M}\p{N}])(ok|okay|yes|sure|fine|perfect|correct|good|works|haan|han|theek|thik|sahi|chalega|हाँ|हां|ठीक|सही|चलेगा|சரி|ஓகே|ஆம்|ஆமா)( (hai|h|rahega|है|रहेगा|for me|with me|please|thanks|thank you))*[\s.!।]*$/iu;
+
+/** True if the customer ends by agreeing ("around 6 pm ok"). A question ("6 pm ok?") or a refusal ("6 pm not ok") is not a yes. */
+export const endsWithYes = (text: string) => {
+  const t = text.normalize('NFC');
+  return has(YES_AT_END, t) && !t.includes('?') && !has(NEGATED, t);
+};
+
 /**
  * Phrases that contain a trigger word but mean something else. Removed before intent matching:
  * "don't cancel", "I ordered it online", "I did not refuse", "already paid online".

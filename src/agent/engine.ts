@@ -8,7 +8,7 @@ import { applyTone, MSG, openingFor } from './messages.js';
 import { brandConfig, brandLanguage, type ActionType, type BrandConfig } from './brands.js';
 import { cityForPincode, cityReply, findCity } from './city.js';
 import { asciiDigits } from './pii.js';
-import { isValidPincodeFormat, startsWithYes, understandByRules, type Understanding } from './rules.js';
+import { endsWithYes, isValidPincodeFormat, startsWithYes, understandByRules, type Understanding } from './rules.js';
 import { writeOptOut, writeOutcome } from './writeback.js';
 
 export interface EngineDeps {
@@ -139,7 +139,9 @@ export async function handleCustomerMessage(conv: Conversation, rawText: string,
   }
 
   // "Yes, cancel it" after "shall we cancel?" is the answer, not a new request to confirm again.
-  if (conv.pending?.type === u.intent && u.intent !== 'address' && startsWithYes(text) && sameRequest(conv.pending, u, now)) u = { ...u, intent: 'yes' };
+  // So is "around 6 pm ok" after "tomorrow evening (4-8pm)?".
+  const agrees = startsWithYes(text) || (u.intent === 'reattempt' && endsWithYes(text));
+  if (conv.pending?.type === u.intent && u.intent !== 'address' && agrees && sameRequest(conv.pending, u, now)) u = { ...u, intent: 'yes' };
 
   // The brand has not cleared the agent to do this, so a person decides.
   const deskOnly = (action: ActionType) => {
