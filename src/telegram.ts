@@ -1,12 +1,15 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import type { Lang } from './agent/lang.js';
-import type { PendingAction } from './agent/conversation.js';
+import type { Conversation, PendingAction } from './agent/conversation.js';
+import { EXTRA } from './agent/extras.js';
+import { formatDate, slotName } from './agent/messages.js';
 import { config } from './config.js';
 import type { ChatLink } from './db/repo.js';
 import { IpLimiter, startSandboxChat } from './demo.js';
 import { KeyedMutex, type RescueService } from './service.js';
-import type { ReasonCode } from './tms/types.js';
+import { allowedReattemptDates, checkReattemptDate, slotIsOver, soonestSlot, todayIST } from './lib/time.js';
+import type { ReasonCode, Slot } from './tms/types.js';
 
 /**
  * Telegram as a second customer channel. It only carries messages: understanding, confirming and
@@ -22,7 +25,7 @@ export interface TelegramStatus {
 type Button = { text: string; callback_data: string };
 interface Update {
   update_id: number;
-  message?: { message_id: number; text?: string; chat: { id: number; type: string } };
+  message?: { message_id: number; text?: string; caption?: string; location?: unknown; chat: { id: number; type: string } };
   callback_query?: { id: string; data?: string; message?: { message_id: number; chat: { id: number; type: string } } };
 }
 
@@ -70,6 +73,21 @@ const UI: Record<Lang, { pick: string; reasons: string[]; yes: string; no: strin
   },
 };
 
+const SLOTS: Slot[] = ['morning', 'afternoon', 'evening'];
+/** What a tapped day or time says for the customer, in words the agent reads in that language. */
+const SAY: Record<Lang, { days: [string, string, string]; slots: Record<Slot, string> }> = {
+  en: { days: ['today', 'tomorrow', 'day after tomorrow'], slots: { morning: 'morning', afternoon: 'afternoon', evening: 'evening' } },
+  hinglish: { days: ['aaj', 'kal', 'parso'], slots: { morning: 'subah', afternoon: 'dopahar', evening: 'shaam' } },
+  hi: { days: ['आज', 'कल', 'परसों'], slots: { morning: 'सुबह', afternoon: 'दोपहर', evening: 'शाम' } },
+  ta: { days: ['இன்று', 'நாளை', 'நாளை மறுநாள்'], slots: { morning: 'காலை', afternoon: 'மதியம்', evening: 'மாலை' } },
+};
+function sayDay(date: string, lang: Lang, now: Date): string {
+  const offset = (Date.parse(date) - Date.parse(todayIST(now))) / 86_400_000;
+  if (offset < 3) return SAY[lang].days[offset];
+  const name = new Intl.DateTimeFormat({ en: 'en-IN', hinglish: 'en-IN', hi: 'hi-IN', ta: 'ta-IN' }[lang], { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
+  return lang === 'hinglish' ? `${name} ko` : name;
+}
+
 /** Ties a Yes button to the exact offer it was shown with, so an old button can't confirm a newer one. */
 const offerId = (p: PendingAction) => createHash('sha256').update(JSON.stringify(p)).digest('hex').slice(0, 12);
 const NOT_SENT = new Set(['ETIMEDOUT', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT']);
@@ -78,6 +96,7 @@ function errorCode(err: unknown): string {
   const e = err as { name?: string; cause?: { code?: string; errors?: Array<{ code?: string }> } };
   return e.cause?.code ?? e.cause?.errors?.[0]?.code ?? e.name ?? 'error';
 }
+const pairs = <T>(xs: T[]) => xs.flatMap((_, i) => (i % 2 ? [] : [xs.slice(i, i + 2)]));
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export class TelegramBot {
@@ -86,6 +105,8 @@ export class TelegramBot {
   private readonly queue = new KeyedMutex();
   private readonly starts = new IpLimiter(10, 60 * 60_000);
   private readonly msgs = new IpLimiter(120, 60 * 60_000);
+  private readonly told = new IpLimiter(1, 10 * 60_000); // say "too many messages" once, not every time
+  private readonly startedFrom = new Map<string, number>();
   private readonly allStarts = new IpLimiter(10, 60_000); // all chats together: the TMS allows 30 calls a minute
 
   constructor(
@@ -111,7 +132,7 @@ export class TelegramBot {
         me &&
         (await this.call('setWebhook', { url: `${publicUrl}/webhooks/telegram`, secret_token: this.secret, allowed_updates: ['message', 'callback_query'], max_connections: 1 }));
       if (ok) {
-        await this.call('setMyCommands', { commands: [{ command: 'new', description: 'Start a new practice chat' }, { command: 'stop', description: 'Stop messages about this order' }] });
+        await this.call('setMyCommands', { commands: [{ command: 'new', description: 'Start a new practice chat' }, { command: 'help', description: 'What this bot can do' }, { command: 'stop', description: 'Stop messages about this order' }] });
         this.status.username = me.username;
         this.status.ready = true;
         this.status.lastError = null;
@@ -125,12 +146,14 @@ export class TelegramBot {
 
   /** One update at a time per chat, in order. */
   handle(u: Update): Promise<void> {
+    if (!u || typeof u !== 'object') return Promise.resolve();
     const chat = u.message?.chat ?? u.callback_query?.message?.chat;
     if (!chat || chat.type !== 'private' || typeof u.update_id !== 'number') return Promise.resolve();
     const chatId = String(chat.id);
     return this.queue.run(chatId, async () => {
       const link = (await this.service.repo.getChatLink(chatId)) ?? { chatId, conversationId: null, language: 'en' as Lang, lastUpdateId: 0 };
-      if (u.update_id <= link.lastUpdateId) return; // Telegram delivered it twice
+      // Telegram delivered it twice. Only nearby numbers count: after a quiet week it starts from a random number again.
+      if (u.update_id <= link.lastUpdateId && link.lastUpdateId - u.update_id < 1000) return;
       link.lastUpdateId = u.update_id;
       await this.service.repo.saveChatLink(link);
       try {
@@ -138,25 +161,32 @@ export class TelegramBot {
         else if (u.message) await this.onMessage(link, u.message);
       } catch (err) {
         this.log(`telegram: update failed: ${(err as Error).message}`);
-        await this.send(chatId, UI[link.language].failed);
+        await this.send(chatId, UI[link.language].failed, link.conversationId ? undefined : [[{ text: UI[link.language].again, callback_data: 'menu' }]]);
       }
     });
   }
 
   private async onMessage(link: ChatLink, msg: NonNullable<Update['message']>) {
     const ui = UI[link.language];
-    const text = msg.text?.trim();
+    if (!this.msgs.allow(link.chatId)) return this.tooMany(link);
+    if (msg.location && link.conversationId) return this.pass(link, '(shared a map location)'); // the coordinates are not kept
+    const text = (msg.text ?? msg.caption)?.trim();
     if (!text) return void (await this.send(link.chatId, ui.textOnly));
-    if (!this.msgs.allow(link.chatId)) return void (await this.send(link.chatId, ui.slow));
     const command = text.match(/^\/(\w+)/)?.[1]?.toLowerCase();
-    if (command && command !== 'stop') return this.askLanguage(link.chatId);
-    if (!link.conversationId) return this.askLanguage(link.chatId);
+    if (command === 'start' || command === 'new' || !link.conversationId) return this.askLanguage(link.chatId);
+    if (command && command !== 'stop') return void (await this.send(link.chatId, `${EXTRA[link.language].help}\n\n/new · /stop`));
     await this.pass(link, command === 'stop' ? 'STOP' : text, msg.message_id);
+  }
+
+  private async tooMany(link: ChatLink) {
+    if (this.told.allow(link.chatId)) await this.send(link.chatId, UI[link.language].slow);
   }
 
   private async onButton(link: ChatLink, q: NonNullable<Update['callback_query']>) {
     const [kind, value, offer] = (q.data ?? '').split(':');
     const messageId = q.message!.message_id;
+    const removeButtons = () => this.call('editMessageReplyMarkup', { chat_id: link.chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } });
+    if (!this.msgs.allow(link.chatId)) return this.tooMany(link);
     if (kind === 'menu') {
       await this.call('answerCallbackQuery', { callback_query_id: q.id });
       return this.askLanguage(link.chatId);
@@ -173,21 +203,34 @@ export class TelegramBot {
     if (kind === 'go') {
       await this.call('answerCallbackQuery', { callback_query_id: q.id });
       const reason = REASONS.find((r) => r === value);
-      if (!reason) return;
-      if (!this.starts.allow(link.chatId) || !this.allStarts.allow('all')) return void (await this.send(link.chatId, UI[link.language].slow));
+      if (!reason || this.startedFrom.get(link.chatId) === messageId) return; // tapped twice
+      if (!this.starts.allow(link.chatId) || !this.allStarts.allow('all')) return this.tooMany(link);
       await this.call('sendChatAction', { chat_id: link.chatId, action: 'typing' });
       const { conv, messages, customer } = await this.start(reason, link.language);
+      this.startedFrom.set(link.chatId, messageId);
+      await removeButtons();
       link.conversationId = conv.id;
       await this.service.repo.saveChatLink(link);
       await this.send(link.chatId, `👤 ${[customer.name, customer.brand, ...customer.items, customer.cod_amount ? `₹${customer.cod_amount} COD` : ''].filter(Boolean).join(' · ')}`);
-      for (const m of messages) await this.send(link.chatId, m);
+      for (const [i, m] of messages.entries()) await this.send(link.chatId, m, i === messages.length - 1 ? this.buttonsFor(conv) : undefined);
+      return;
+    }
+    if (['day', 'slot', 'want'].includes(kind) && link.conversationId) {
+      const conv = (await this.service.repo.getConversation(link.conversationId))?.conv;
+      const now = this.service.now();
+      const open = conv && conv.id.startsWith(offer) && ['awaiting_reply', 'collecting', 'awaiting_confirm'].includes(conv.state) && (kind !== 'day' || allowedReattemptDates(now).includes(value));
+      await this.call('answerCallbackQuery', { callback_query_id: q.id, ...(!open && { text: UI[link.language].old }) });
+      await removeButtons();
+      if (!open) return;
+      const say = kind === 'day' ? sayDay(value, conv.language, now) : kind === 'slot' ? SAY[conv.language].slots[value as Slot] : value === 'yes' ? UI[conv.language].yes : UI[conv.language].no;
+      if (say) await this.pass(link, say);
       return;
     }
     if (kind === 'r' && link.conversationId) {
       const s = await this.service.repo.getConversation(link.conversationId);
       const open = s?.conv.pending && offerId(s.conv.pending) === offer;
       await this.call('answerCallbackQuery', { callback_query_id: q.id, ...(!open && { text: UI[link.language].old }) });
-      await this.call('editMessageReplyMarkup', { chat_id: link.chatId, message_id: messageId, reply_markup: { inline_keyboard: [] } });
+      await removeButtons();
       if (open) await this.pass(link, value === 'yes' ? UI[s.conv.language].yes : UI[s.conv.language].no);
     }
   }
@@ -204,14 +247,33 @@ export class TelegramBot {
       link.language = conv.language;
       await this.service.repo.saveChatLink(link);
     }
-    const ui = UI[conv.language];
-    const buttons: Button[][] | undefined =
-      conv.state === 'awaiting_confirm' && conv.pending
-        ? [[{ text: ui.yes, callback_data: `r:yes:${offerId(conv.pending)}` }, { text: ui.no, callback_data: `r:no:${offerId(conv.pending)}` }]]
-        : conv.state === 'resolved'
-          ? [[{ text: ui.again, callback_data: 'menu' }]]
-          : undefined;
+    const buttons = this.buttonsFor(conv);
     for (const [i, m] of messages.entries()) await this.send(link.chatId, m, i === messages.length - 1 ? buttons : undefined);
+  }
+
+  /** Buttons for whatever the agent just asked. Typing always works too. */
+  private buttonsFor(conv: Conversation): Button[][] | undefined {
+    const ui = UI[conv.language];
+    const tag = conv.id.slice(0, 8);
+    const now = this.service.now();
+    const button = (kind: string, value: string, text: string): Button => ({ text, callback_data: `${kind}:${value}:${tag}` });
+    if (conv.state === 'resolved') return [[{ text: ui.again, callback_data: 'menu' }]];
+    if (conv.state === 'awaiting_confirm' && conv.pending) {
+      const id = offerId(conv.pending);
+      return [[{ text: ui.yes, callback_data: `r:yes:${id}` }, { text: ui.no, callback_data: `r:no:${id}` }]];
+    }
+    if (conv.state !== 'collecting' && conv.state !== 'awaiting_reply') return undefined;
+    const opening = conv.lastQuestion === 'opening';
+    if (opening && conv.reason === 'CUSTOMER_REFUSED') return [[button('want', 'yes', ui.yes), button('want', 'no', ui.no)]];
+    if (conv.lastQuestion === 'ask_date' || (opening && conv.reason !== 'ADDRESS_ISSUE')) {
+      const days = allowedReattemptDates(now).filter((d) => d > todayIST(now) || soonestSlot(now, d));
+      return pairs(days.map((d) => button('day', d, formatDate(d, conv.language))));
+    }
+    if (conv.lastQuestion === 'ask_slot' && conv.draft.dayOffset !== undefined) {
+      const { date } = checkReattemptDate(conv.draft.dayOffset, now);
+      return SLOTS.filter((s) => !slotIsOver(date, s, now)).map((s) => [button('slot', s, slotName(s, conv.language))]);
+    }
+    return undefined;
   }
 
   private askLanguage(chatId: string) {
@@ -220,7 +282,10 @@ export class TelegramBot {
 
   private async send(chatId: string, text: string, buttons?: Button[][]): Promise<void> {
     // Plain text on purpose: no parse_mode, so nothing a customer types can turn into markup.
-    await this.call('sendMessage', { chat_id: chatId, text, ...(buttons && { reply_markup: { inline_keyboard: buttons } }) });
+    const parts = text.match(/[\s\S]{1,4000}/g) ?? []; // Telegram refuses more than 4096 characters
+    for (const [i, part] of parts.entries()) {
+      await this.call('sendMessage', { chat_id: chatId, text: part, ...(buttons && i === parts.length - 1 && { reply_markup: { inline_keyboard: buttons } }) });
+    }
   }
 
   /** The address contains the token, so errors are logged by method and status only, never with the URL. */

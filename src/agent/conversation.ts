@@ -1,4 +1,5 @@
 import type { Address, ReasonCode, Slot } from '../tms/types.js';
+import type { CourierNote } from './extras.js';
 import type { Lang } from './lang.js';
 
 export type ConvState =
@@ -11,7 +12,7 @@ export type ConvState =
   | 'handed_off'; // needs the desk (no reply after reminder, TMS failure, repeated confusion)
 
 export type PendingAction =
-  | { type: 'reattempt'; date: string; slot: Slot }
+  | { type: 'reattempt'; date: string; slot: Slot; note?: CourierNote }
   | { type: 'address'; address: Address }
   | { type: 'prepaid' }
   | { type: 'rto'; reason: string };
@@ -23,6 +24,7 @@ export interface Draft {
   landmark?: string;
   pincode?: string;
   city?: string; // only when the customer named it
+  note?: CourierNote; // "call before coming"
 }
 
 export interface Conversation {
@@ -39,6 +41,7 @@ export interface Conversation {
   reason: ReasonCode;
   customerName: string;
   language: Lang;
+  languageFixed?: boolean; // the customer asked for this language, so we stop guessing
   state: ConvState;
   draft: Draft;
   pending: PendingAction | null;
@@ -61,6 +64,7 @@ export type EventType =
   | 'MESSAGE_IN'
   | 'MESSAGE_OUT'
   | 'UNDERSTOOD'
+  | 'COURIER_NOTE'
   | 'TMS_WRITE_ATTEMPT'
   | 'TMS_WRITE_OK'
   | 'TMS_WRITE_REJECTED'

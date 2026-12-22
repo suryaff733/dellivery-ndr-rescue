@@ -18,7 +18,7 @@ TMS NDR feed ──poll──▶ conversation engine ──▶ customer chat (Wh
                 TMS write-back (Idempotency-Key + retries + reconcile) ──▶ timeline + ops console
 ```
 
-- **The LLM only understands; code decides and acts.** Known phrasings are handled by local rules (free, instant, private). Anything else goes to Gemini, which returns structured fields only. Customer-facing text always comes from reviewed templates, so the bot cannot promise refunds or discounts. Common questions (who are you, how much do I pay, where is it) are answered from the order itself; when it has no fact, it points to the team.
+- **The LLM only understands; code decides and acts.** Known phrasings are handled by local rules (free, instant, private). Anything else goes to Gemini, which returns structured fields only. Customer-facing text always comes from reviewed templates, so the bot cannot promise refunds or discounts. It also understands corrections ("no, morning", "change flat to 5"), "any time", a request to change language, and requests for the courier ("call before coming"), which reach the TMS as a fixed note. Common questions (who are you, how much do I pay, where is it) are answered from the order itself; when it has no fact, it points to the team.
 - **Exactly-once write-back.** Every write carries a stable `Idempotency-Key` (NDR + action + payload). Retries reuse it. If retries run out, we re-read the shipment to see whether the write landed (the "lost response" case).
 - **Personal data is kept from the LLM.** Every number (phone, house, pincode, in any of the scripts) and e-mail is masked before a Gemini call, and the customer's name, phone and address on file are never sent. Most messages never leave our server. If the rules can't read a message, its other words are sent, which can include a street name the customer typed.
 
@@ -46,15 +46,15 @@ Against a fake TMS that fails 15% of requests and **loses 20% of write responses
 |---|---|---|---|---|
 | 300 samples from the pack | (rules written on these) | | 300/300 | |
 | [hidden_style](data/hidden_style.jsonl): 60 harder chats | 14/60 | 22/60 * | 60/60 | 60/60 |
-| [blind_style](data/blind_style.jsonl): 40 chats written after the rules were fixed | 21/40 | **38/40 (95%)** | 22/40 | 39/40 |
+| [blind_style](data/blind_style.jsonl): 40 chats written after the rules were fixed | 21/40 | **38/40 (95%)** | 23/40 | 39 to 40/40 |
 
 **The number to trust is 38/40**: the first run on chats the agent had never been adjusted for. The other scores were measured on chats we had already looked at. Both extra sets were written with an AI assistant, not taken from real customers.
 
 \* 25 of 42 Gemini calls were refused in that run: the free tier allows 15 calls a minute per model. The agent now asks a second model (`GEMINI_FALLBACK_MODEL`) at once when the first is limited or down.
 
 - **Double write-backs: 0** in every run.
-- When neither the rules nor Gemini can help, the agent asks again and hands over after three tries. In the rules-only blind run, none of the 18 misses wrote anything wrong to the TMS.
-- **Cost:** about ₹0.018 of Gemini per rescued shipment on the blind set, where 26% of messages needed it (limit from the client: ₹10). Prices are set in `src/config.ts`.
+- When neither the rules nor Gemini can help, the agent asks again and hands over after three tries. In the rules-only blind run, none of the 17 misses wrote anything wrong to the TMS.
+- **Cost:** about ₹0.015 to ₹0.018 of Gemini per rescued shipment on the blind set, where about a quarter of the messages needed it (limit from the client: ₹10). Prices are set in `src/config.ts`.
 
 Run them with `npm run eval -- data/blind_style.jsonl --verbose`, adding `--llm` to use Gemini.
 

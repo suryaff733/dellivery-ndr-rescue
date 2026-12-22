@@ -1,5 +1,6 @@
 import type { ReasonCode } from '../tms/types.js';
 import type { Conversation } from './conversation.js';
+import { EXTRA, type ExtraTopic } from './extras.js';
 import type { Lang } from './lang.js';
 
 /**
@@ -9,12 +10,12 @@ import type { Lang } from './lang.js';
  */
 export const TOPICS = ['greeting', 'thanks', 'identity', 'safe', 'order', 'amount', 'fee', 'how_to_pay', 'where', 'why', 'when', 'my_address', 'call', 'team', 'other'] as const;
 /** 'secret' is set by our own check for card numbers and OTPs, never by the LLM. */
-export type Topic = (typeof TOPICS)[number] | 'secret';
+export type Topic = (typeof TOPICS)[number] | ExtraTopic | 'secret';
 
 // These must be the whole message: "Hi, tomorrow evening" is an answer, not a greeting.
 const GREETING =
   /^\s*((hi+|hello+|hey+|namaste|namaskar|vanakkam|good (morning|afternoon|evening)|how are you|how r u|(aap )?kaise (ho|hain|hai)|नमस्ते|नमस्कार|हेलो|हैलो|आप कैसे हैं|வணக்கம்|ஹலோ|எப்படி இருக்கீங்க|எப்படி இருக்கிறீர்கள்)( (there|ji|sir|madam|team|जी))?[\s,.!?।]*)+$/i;
-const THANKS = /^\s*(thanks?( you)?( so much| a lot)?|thank u|thx|ty|dhanya?vaad|shukriya|धन्यवाद|शुक्रिया|நன்றி)[\s,.!।]*$/i;
+const THANKS = /^\s*(thanks?( you)?( so much| a lot)?|thank u|thx|ty|(ok(ay)? )?(good ?)?bye|good ?night|see you|alvida|dhanya?vaad|shukriya|धन्यवाद|शुक्रिया|நன்றி)[\s,.!।]*$/i;
 
 const MATCHERS: Array<[Topic, RegExp]> = [
   ['safe', /\b(scam|fraud|genuine|is (this|it) (real|fake)|asli hai)\b|फ्रॉड|धोखा|மோசடி/i],
@@ -34,7 +35,7 @@ const MATCHERS: Array<[Topic, RegExp]> = [
     'amount',
     /\bhow much\b(?! (time|long))|\b(total|cod|order|bill) amount\b|\bwhat('?s| is) the (amount|price|cost|total|bill)\b|\b(kitn[aei])\b.{0,20}\b(paisa|paise|rupaye?|dena|pay|amount|cash|ka hai)\b|\b(paisa|paise|amount|cash)\b.{0,10}\bkitn[aei]\b|कितन[ाेी].{0,15}(पैस|रुप|देन|नकद|भुगतान|का है)|(पैस[ाे]|रकम|राशि).{0,8}कितन|எவ்வளவு (பணம்|காசு|ரூபாய்|கொடுக்க|தர)|(பணம்|தொகை|விலை) எவ்வளவு/i,
   ],
-  ['my_address', /\b(what|which|whats|what'?s)\b.{0,20}\baddress\b|\baddress (kya|kaun ?sa|do you have)\b|पता क्या|(कौन ?सा|किस) पत[ाे]|(எந்த|என்ன) முகவரி|முகவரி (என்ன|எது)/i],
+  ['my_address', /\bis (my|the|your) address (correct|right|ok|okay)\b|\b(what|which|whats|what'?s)\b.{0,20}\baddress\b|\baddress (kya|kaun ?sa|do you have)\b|पता क्या|(कौन ?सा|किस) पत[ाे]|(எந்த|என்ன) முகவரி|முகவரி (என்ன|எது)/i],
   [
     'order',
     /\b(which|what) (order|product|item|parcel|package)\b|\bwhat (did|have) i (order|bought|buy)|\bwhat('?s| is) (it|this|in (it|the|my)|my order)\b|\border (kya|kaun ?sa)\b|\bkaun ?sa (order|parcel|saman)\b|\bkya (order|mangwaya|hai (isme|is mein))\b|कौन ?सा (ऑर्डर|पार्सल|सामान)|ऑर्डर (क्या|कौन)|क्या (ऑर्डर|मंगवाया)|(எந்த|என்ன) (ஆர்டர்|பார்சல்|பொருள்)|ஆர்டர் என்ன/i,
@@ -52,6 +53,16 @@ const MATCHERS: Array<[Topic, RegExp]> = [
     'call',
     /\b(call|phone|ring) (me|karo|kar|kijiye)\b|\b(courier|courier'?s|contact|customer care|support|helpline|driver'?s?|delivery (boy|man|guy|agent)'?s?|your|ka) (phone |mobile |contact )?(number|no)\b|\bcustomer care\b|\b(talk|speak) (to|with)\b.{0,15}\b(human|person|agent|someone|some one|executive|manager|courier)\b|\bbaat kar(na|ni|wa|ao)\w*\b|कॉल कर|फ़?ोन कर|(आपका|कूरियर का) नंबर|कस्टमर केयर|போன் (பண்ணு|செய்)|அழையுங்கள்|(போன்|தொலைபேசி) எண்/i,
   ],
+  [
+    'team',
+    /\balready (got|have|received) (it|the|my|this)\b|\bgot (the|my) (parcel|order|package|delivery)\b|\b(already|was) delivered\b|\bdelivered (already|yesterday)\b|\bpaise de diye\b|\b(wrong|different|incorrect) (item|product)\b|\bexchange\b|\b(i will|i'll|i want to|can i|let me) (come (and |to )?)?(pick (it )?up|collect)\b|\b(don'?t|do not) know\b.{0,12}\bpin|\bpin ?code nahi (pata|malu)|\blink (not|nahi|abhi tak)\b/i,
+  ],
+  ['help', /^\s*(help|menu|options?|repeat|say again|what (are my options|can you do|can i do|should i do)|(i )?(don'?t|do not|didn'?t|did not) (understand|get it)|samajh nahi aaya|kya karun?|मदद|समझ नहीं आया|உதவி|புரியவில்லை)( (please|pls|me|that))*[\s.!?।]*$/i],
+  ['later', /\b(busy|in a meeting|wait|hold on|one (min|minute|sec|second|moment)|ek (min|minute|second)|ruko|rukiye|let me (check|think|ask|see)|(call|text|message|talk|reply|tell|inform) (you |u )?later|let you know|baad (mein|me) (bat\w+|baat))\b|बाद में (बता|बात)|रुको|रुकिए|பிறகு (சொல்|பேசு)|அப்புறம் சொல்/i],
+  [
+    'sorry',
+    /\b(nobody|no ?one) (came|called|come|calls?)\b|\b(didn'?t|did not) (call|come|ring|show up)\b|\bnever (called|came)\b|\bno call\b|\b(courier|delivery (boy|man|guy))\b.{0,12}\b(lied|lying|rude|jhoot\w*)\b|\bwas (at )?home\b|\bkoi (bhi )?nahi aaya\b|\b(call|phone) nahi (aaya|kiya|aayi)\b|\b(died|passed away|funeral|in (the )?hospital|accident|emergency)\b|कोई नहीं आया|(कॉल|फ़?ोन) नहीं|யாரும் வரவில்லை|யாரும் வரல/i,
+  ],
 ];
 
 /** The question in this message, if it is one we know. Numbers mean an address or a time, so those are left to the other rules. */
@@ -59,6 +70,7 @@ export function findTopic(text: string): Topic | undefined {
   const t = text.normalize('NFC').replace(/[’‘]/g, "'");
   if (GREETING.test(t)) return 'greeting';
   if (THANKS.test(t)) return 'thanks';
+  if (/\b(call|phone|mobile|contact)\b.{0,40}(?<!\d)[6-9]\d{9}(?!\d)/i.test(t)) return /\b(change|update|new|wrong|different)\b/i.test(t) ? 'other' : 'call';
   if (/\d/.test(t)) return undefined;
   const topic = MATCHERS.find(([, re]) => re.test(t))?.[0];
   if (topic === 'call' && /\b(don'?t|do not|never|mat|nahi)\b|मत|नहीं|வேண்டாம்/i.test(t)) return undefined;
@@ -68,7 +80,7 @@ export function findTopic(text: string): Topic | undefined {
 /** "Can I change my address?": the answer is to ask for the new one. */
 export const wantsAddressChange = (text: string) =>
   !/\d/.test(text) &&
-  /\b(change|update|correct|edit)\b.{0,12}\b(address|location)\b|\baddress\b.{0,8}\b(change|update|badal\w*)\b|पता (बदल|चेंज)|முகவரி(யை)? மாற்ற/i.test(text);
+  /\b(change|update|correct|edit)\b.{0,12}\b(address|location)\b|\b(moved|shifted) (to|house|home|flat)\b|\bghar (badal|shift)|\baddress\b.{0,8}\b(change|update|badal\w*)\b|पता (बदल|चेंज)|முகவரி(யை)? மாற்ற/i.test(text);
 
 type Facts = Pick<Conversation, 'brand' | 'awb' | 'city' | 'pincode' | 'reason' | 'codAmount' | 'paymentMode' | 'items'>;
 type Ctx = { contact: string; onlineAllowed: boolean };
@@ -107,6 +119,12 @@ const WHY: Record<Lang, Record<ReasonCode, string>> = {
 const rupees = (n: number) => `₹${n.toLocaleString('en-IN')}`;
 
 export function answer(topic: Topic, L: Lang, f: Facts, c: Ctx): string {
+  if (topic === 'note') return ''; // the engine says which request it passes on
+  if (topic in EXTRA[L]) return EXTRA[L][topic as Exclude<ExtraTopic, 'note'>];
+  return fromOrder(topic as Exclude<Topic, ExtraTopic>, L, f, c);
+}
+
+function fromOrder(topic: Exclude<Topic, ExtraTopic>, L: Lang, f: Facts, c: Ctx): string {
   const items = (f.items ?? []).join(', ');
   const cod = f.paymentMode === 'COD' && f.codAmount ? rupees(f.codAmount) : null;
   const prepaid = f.paymentMode !== undefined && f.paymentMode !== 'COD';

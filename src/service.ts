@@ -48,7 +48,7 @@ export class RescueService {
     return this.opts.repo;
   }
 
-  private now() {
+  now() {
     return this.opts.now?.() ?? new Date();
   }
 

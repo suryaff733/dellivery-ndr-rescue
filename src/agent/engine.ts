@@ -1,6 +1,6 @@
 import type { TmsClient } from '../tms/client.js';
 import type { NdrEvent } from '../tms/types.js';
-import { checkReattemptDate, nextDates, slotIsOver, todayIST } from '../lib/time.js';
+import { checkReattemptDate, nextDates, slotIsOver, soonestSlot, todayIST, addDays } from '../lib/time.js';
 import type { Conversation, EventType, PendingAction } from './conversation.js';
 import { detectLanguage, openingLanguage, type Lang } from './lang.js';
 import type { LlmContext, LlmUsage } from './llm.js';
@@ -9,8 +9,9 @@ import { applyTone, formatDate, MSG, openingFor } from './messages.js';
 import { brandConfig, brandLanguage, type ActionType, type BrandConfig } from './brands.js';
 import { cityForPincode, cityReply, findCity } from './city.js';
 import { asciiDigits } from './pii.js';
+import { changeHouseNumber, courierNote, EXTRA, isLocation, wantsLanguage } from './extras.js';
 import { answer, NEXT, SHORT } from './questions.js';
-import { endsWithYes, isValidPincodeFormat, readEmoji, startsWithYes, understandByRules, type Understanding } from './rules.js';
+import { endsWithYes, isValidPincodeFormat, parseAddress, readEmoji, stillWants, startsWithNo, startsWithYes, understandByRules, type Understanding } from './rules.js';
 import { writeOptOut, writeOutcome } from './writeback.js';
 
 export interface EngineDeps {
@@ -95,8 +96,14 @@ export async function handleCustomerMessage(conv: Conversation, rawText: string,
   if (conv.humanTakeover && understandByRules(text, { todayWeekday: 0, awaitingConfirm: false, awaitingPincode: false })?.intent !== 'stop') return step;
 
   // A bare city name ("Nagpur") says nothing about the language.
-  const detected = conv.lastQuestion === 'ask_city' ? null : detectLanguage(text);
-  if (detected) conv.language = brandLanguage(cfg, detected);
+  const detected = conv.lastQuestion === 'ask_city' || isLocation(text) ? null : detectLanguage(text);
+  // A customer who asked for a language keeps it, unless they switch to the Hindi or Tamil script themselves.
+  if (detected && (!conv.languageFixed || detected === 'hi' || detected === 'ta')) conv.language = brandLanguage(cfg, detected);
+  const asked = wantsLanguage(text);
+  if (asked) {
+    conv.language = brandLanguage(cfg, asked);
+    conv.languageFixed = true;
+  }
   const L: Lang = conv.language;
   const m = MSG[L];
 
@@ -106,7 +113,46 @@ export async function handleCustomerMessage(conv: Conversation, rawText: string,
     today: todayIST(now),
     awaitingConfirm: conv.state === 'awaiting_confirm',
     awaitingPincode: conv.lastQuestion === 'ask_pincode',
+    awaitingDay: conv.lastQuestion === 'ask_date' || (conv.lastQuestion === 'opening' && conv.reason !== 'ADDRESS_ISSUE'),
+    awaitingAddress: waitsForAddress(conv),
   });
+  // "Change flat to 5" keeps the rest of the address we already have.
+  const line1 = conv.state === 'resolved' ? undefined : changeHouseNumber(text, conv.draft.line1);
+  if (line1) u = { intent: 'address', line1, source: 'rules' };
+  if (!u && waitsForAddress(conv) && /^\s*(near|opp(osite)?|behind|next to)\b|\bke paas\s*$|के पास\s*$|அருகில்\s*$/i.test(text)) u = { intent: 'address', landmark: parseAddress(text).landmark, source: 'rules' };
+  // "Call before coming" goes to the courier with the booking.
+  const note = u?.intent === 'address' || u?.intent === 'stop' || u?.intent === 'abuse' ? undefined : courierNote(text);
+  if (note && conv.state !== 'resolved') {
+    conv.draft.note = note;
+    ev('COURIER_NOTE', { note });
+    if (conv.pending?.type === 'reattempt') {
+      conv.pending.note = note;
+      if (startsWithYes(text) && u?.intent !== 'reattempt') u = { intent: 'yes', source: 'rules' };
+    }
+  }
+  if (note && (!u || u.intent === 'question')) u = { intent: 'question', topic: 'note', source: 'rules' };
+  // "Any time is fine" about our offer accepts it.
+  if (u?.soonest && conv.pending?.type === 'reattempt' && u.dayOffset === undefined && !u.slot && (startsWithYes(text) || /\b(fine|ok|okay|good|works|chalega)\b/i.test(text))) u = { intent: 'yes', source: 'rules' };
+  // "Cash is ready", "no, I want it": drops the offer to pay online or cancel.
+  if ((!u || u.intent === 'no') && (conv.pending?.type === 'prepaid' || conv.pending?.type === 'rto') && stillWants(text)) {
+    conv.pending = null;
+    conv.state = 'collecting';
+    conv.lastQuestion = 'ask_date';
+    u = { intent: 'yes', source: 'rules' };
+  }
+  // "Wrong flat" after we read the address back, without the right one.
+  if (u?.intent === 'address' && conv.pending?.type === 'address' && !u.line1 && !u.pincode && !u.landmark) u = { intent: 'no', source: 'rules' };
+  // "No evening" when evening is what we offered: that is a plain no.
+  if (u?.intent === 'reattempt' && conv.pending?.type === 'reattempt' && startsWithNo(text) && sameRequest(conv.pending, u, now)) u = { intent: 'no', source: 'rules' };
+  if (u?.dayRefused && conv.state !== 'resolved') {
+    conv.draft.dayOffset = undefined;
+    conv.pending = null;
+    conv.state = 'collecting';
+  }
+  if (u?.soonest) {
+    const free = soonestSlot(now, u.dayOffset === undefined ? undefined : addDays(todayIST(now), u.dayOffset), u.slot);
+    if (free) u = { ...u, dayOffset: (Date.parse(free.date) - Date.parse(todayIST(now))) / 86_400_000, slot: free.slot };
+  }
   if (hadSecret && !u) u = { intent: 'question', topic: 'secret', source: 'rules' };
   // The city: the answer to our question, or a correction of the address we read back.
   if (conv.draft.line1 && conv.draft.pincode && (!u || u.intent === 'no' || (u.intent === 'address' && !u.pincode))) {
@@ -142,16 +188,17 @@ export async function handleCustomerMessage(conv: Conversation, rawText: string,
   ev('UNDERSTOOD', { intent: u.intent, topic: u.topic, source: u.source, language: L, dayOffset: u.dayOffset, slot: u.slot });
 
   if (conv.state === 'awaiting_reply') conv.state = 'collecting';
+  if (u.intent !== 'unclear') conv.unclearCount = 0; // three in a row, not three in a whole chat
   if (hadSecret && u.topic !== 'secret' && !['stop', 'abuse'].includes(u.intent)) say(answer('secret', L, conv, { contact: deps.opsContact, onlineAllowed: false }), conv.lastQuestion);
   if (conv.state === 'resolved' && !['stop', 'abuse'].includes(u.intent)) {
     // Already done: do not write again. Repeat the confirmation of what we did.
     // A question still gets its answer, unless what we booked is the answer.
-    const wants = ['reattempt', 'address', 'prepaid', 'rto', 'no'].includes(u.intent);
-    if (wants && !(conv.outcome?.type === u.intent && sameRequest(conv.outcome, u, now))) {
+    const wants = ['reattempt', 'address', 'prepaid', 'rto', 'no'].includes(u.intent) || u.topic === 'note';
+    if (wants && !(!u.dayRefused && conv.outcome?.type === u.intent && sameRequest(conv.outcome, u, now))) {
       ev('HANDED_OFF', { reason: 'change_after_booking', wants: u.intent });
       say(SHORT[L].settled(deps.opsContact), 'done');
     } else if (u.intent === 'question' && !['where', 'why', 'when', 'amount', 'how_to_pay', 'my_address'].includes(u.topic ?? 'other')) say(answerFor(u, conv, cfg, deps), 'done');
-    else if (conv.outcome) say(doneMessage(conv.outcome, L), 'done');
+    else if (conv.outcome) say(doneMessage(conv.outcome, L, conv.paymentMode), 'done');
     return step;
   }
 
@@ -204,7 +251,7 @@ export async function handleCustomerMessage(conv: Conversation, rawText: string,
       }
       // We are waiting for an address or pincode: "yes" doesn't answer that, so ask again.
       if (conv.lastQuestion === 'ask_pincode' || conv.lastQuestion === 'ask_address') {
-        say(m.askAddress, conv.lastQuestion);
+        say(nextQuestion(conv, now), conv.lastQuestion);
         return step;
       }
       if (conv.lastQuestion === 'opening' && conv.reason === 'ADDRESS_ISSUE') {
@@ -238,7 +285,25 @@ export async function handleCustomerMessage(conv: Conversation, rawText: string,
         say(answerFor(u, conv, cfg, deps), waiting);
         return step;
       }
-      const reply = answerFor(u, conv, cfg, deps);
+      if (u.topic === 'later') {
+        say(answerFor(u, conv, cfg, deps), waiting);
+        return step;
+      }
+      if (u.topic === 'location') {
+        const address = conv.pending === null || conv.pending.type === 'address';
+        if (address) conv.pending = null;
+        if (address) conv.state = 'collecting';
+        say(answerFor(u, conv, cfg, deps), address ? 'ask_address' : waiting);
+        return step;
+      }
+      if (u.topic === 'same_address' && (conv.pending === null || conv.pending.type === 'address')) {
+        conv.pending = null;
+        conv.state = 'collecting';
+        conv.draft = { dayOffset: conv.draft.dayOffset, slot: conv.draft.slot, note: conv.draft.note };
+        say(`${EXTRA[L].same_address} ${m.askDate}`, 'ask_date');
+        return step;
+      }
+      const reply = u.topic === 'note' ? (conv.pending?.type === 'address' || conv.pending?.type === 'prepaid' || waitsForAddress(conv) ? EXTRA[L].noted : EXTRA[L].note[note!]) : answerFor(u, conv, cfg, deps);
       if (conv.pending) {
         say(reply, waiting);
         say(confirmQuestion(conv.pending, L), waiting);
@@ -311,10 +376,14 @@ function nextQuestion(conv: Conversation, now: Date): string {
   const q = conv.lastQuestion;
   if (q === 'ask_slot') return m.askSlot(addDaysSafe(conv, now));
   if (q === 'ask_city') return m.askCity(conv.draft.pincode ?? '');
+  if (q === 'ask_pincode' && conv.draft.line1) return EXTRA[conv.language].askPincode;
   if (q === 'ask_address' || q === 'ask_pincode' || (q === 'opening' && conv.reason === 'ADDRESS_ISSUE')) return m.askAddress;
   if (q === 'opening' && conv.reason === 'CUSTOMER_REFUSED') return NEXT[conv.language].wanted;
   return NEXT[conv.language].again;
 }
+
+const waitsForAddress = (conv: Conversation) =>
+  ['ask_address', 'ask_pincode'].includes(conv.lastQuestion) || (conv.lastQuestion === 'opening' && conv.reason === 'ADDRESS_ISSUE');
 
 function addDaysSafe(conv: Conversation, now: Date): string {
   const c = checkReattemptDate(conv.draft.dayOffset ?? 1, now);
@@ -359,7 +428,9 @@ function handleReattempt(conv: Conversation, u: Understanding, now: Date, step: 
     say(SHORT[conv.language].timePassed(nextDates(now).map((d) => formatDate(d, conv.language)).join(or)), 'ask_date');
     return step;
   }
-  return propose(conv, { type: 'reattempt', date: check.date, slot: conv.draft.slot }, m.confirmReattempt(check.date, conv.draft.slot), step, say);
+  const note = conv.draft.note;
+  const question = m.confirmReattempt(check.date, conv.draft.slot);
+  return propose(conv, { type: 'reattempt', date: check.date, slot: conv.draft.slot, ...(note && { note }) }, note ? `${EXTRA[conv.language].note[note]} ${question}` : question, step, say);
 }
 
 async function handleAddress(
@@ -392,7 +463,7 @@ async function handleAddress(
     conv.state = 'collecting';
     conv.pending = null;
     if (pin) say(m.pincodeInvalid(pin), 'ask_pincode');
-    else say(m.askAddress, 'ask_pincode');
+    else say(EXTRA[conv.language].askPincode, 'ask_pincode');
     conv.draft.pincode = undefined;
     return step;
   }
@@ -440,7 +511,7 @@ async function execute(
     conv.state = 'resolved';
     conv.resolvedAt = (deps.now?.() ?? new Date()).toISOString();
     ev('RESOLVED', { outcome: action.type });
-    say(doneMessage(action, conv.language), 'done');
+    say(doneMessage(action, conv.language, conv.paymentMode), 'done');
     return step;
   }
 
@@ -468,11 +539,12 @@ async function execute(
   return step;
 }
 
-export function doneMessage(action: PendingAction, lang: Lang): string {
+export function doneMessage(action: PendingAction, lang: Lang, paymentMode = 'COD'): string {
   const m = MSG[lang];
   switch (action.type) {
     case 'reattempt':
-      return m.doneReattempt(action.date, action.slot);
+      // Nothing to pay the courier on a prepaid order.
+      return m.doneReattempt(action.date, action.slot).replace(EXTRA[lang].cashLine, (line) => (paymentMode === 'COD' ? line : ''));
     case 'address':
       return m.doneAddress;
     case 'prepaid':

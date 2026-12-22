@@ -42,7 +42,7 @@ function setup(opts: { startFails?: boolean; telegramDown?: boolean } = {}) {
   let update = 100;
   const chat = { id: 777, type: 'private' };
   const text = (t: string | undefined, id = ++update) => bot.handle({ update_id: id, message: { message_id: id, text: t, chat } });
-  const tap = (data: string) => bot.handle({ update_id: ++update, callback_query: { id: 'q', data, message: { message_id: 5, chat } } });
+  const tap = (data: string, messageId = 5) => bot.handle({ update_id: ++update, callback_query: { id: 'q', data, message: { message_id: messageId, chat } } });
   const sent = () => calls.filter((c) => c.method === 'sendMessage').map((c) => c.body);
   const last = () => sent()[sent().length - 1];
   const begin = async (lang = 'en', reason = 'CUSTOMER_NOT_REACHABLE') => { await text('/start'); await tap(`lang:${lang}`); await tap(`go:${reason}`); };
@@ -117,6 +117,72 @@ describe('telegram', () => {
     await t.service.humanSend(t.convId(), 'This is Ravi from the desk');
     await new Promise((r) => setTimeout(r, 5));
     assert.equal(t.last().text, 'This is Ravi from the desk');
+  });
+
+  it('books with taps alone, in every language', async () => {
+    for (const [lang, done] of [['en', /Done/], ['hinglish', /Ho gaya/], ['hi', /हो गया/], ['ta', /முடிந்தது/]] as const) {
+      for (const i of [0, 1, 2, 3]) {
+        const t = setup();
+        await t.begin(lang);
+        const day = t.last().reply_markup.inline_keyboard.flat()[i];
+        await t.tap(day.callback_data);
+        const slots = t.last().reply_markup.inline_keyboard.flat();
+        await t.tap(slots[slots.length - 1].callback_data);
+        const yes = t.last().reply_markup.inline_keyboard[0][0];
+        await t.tap(yes.callback_data);
+        assert.match(t.last().text, done, `${lang} day ${i}`);
+        assert.equal(t.writes().length, 1);
+        assert.equal((t.writes()[0].body as { date: string }).date, day.callback_data.split(':')[1]);
+        await t.tap(day.callback_data); // an old button after booking changes nothing
+        assert.match(t.last().text, done);
+      }
+    }
+  });
+
+  it('a day button from yesterday, or from another chat, does nothing', async () => {
+    const t = setup();
+    await t.begin();
+    const today = t.last().reply_markup.inline_keyboard.flat()[0].callback_data;
+    t.tick(24 * 60);
+    const count = t.sent().length;
+    await t.tap(today);
+    assert.equal(t.sent().length, count);
+    await t.text('/new');
+    await t.tap('go:CUSTOMER_NOT_REACHABLE', 9);
+    const after = t.sent().length;
+    await t.tap(today.replace(/^day:[^:]+/, 'day:2026-12-24'));
+    assert.equal(t.sent().length, after);
+  });
+
+  it('keeps working when Telegram restarts its update numbers', async () => {
+    const t = setup();
+    await t.text('/start', 900_000_000);
+    const count = t.sent().length;
+    await t.text('/start', 5_000);
+    assert.equal(t.sent().length, count + 1);
+  });
+
+  it('answers a map location without keeping it, reads captions, and /help keeps the chat', async () => {
+    const t = setup();
+    await t.begin('hi', 'ADDRESS_ISSUE');
+    await t.bot.handle({ update_id: 5000, message: { message_id: 1, location: { latitude: 18.52, longitude: 73.85 }, chat: { id: 777, type: 'private' } } });
+    assert.match(t.last().text, /मैप लोकेशन/);
+    assert.doesNotMatch(JSON.stringify(t.repo.messages), /18\.52/);
+    const id = t.convId();
+    await t.text('/help', 5001);
+    assert.equal(t.convId(), id);
+    await t.bot.handle({ update_id: 5002, message: { message_id: 2, caption: 'kal shaam', chat: { id: 777, type: 'private' } } });
+    assert.match(t.last().text, /shaam \(4-8\)/);
+  });
+
+  it('tapping a problem twice opens one chat, and a flood gets one warning', async () => {
+    const t = setup();
+    await t.begin();
+    const id = t.convId();
+    await t.tap('go:CUSTOMER_NOT_REACHABLE');
+    assert.equal(t.convId(), id);
+    for (let i = 0; i < 130; i++) await t.text('hello');
+    assert.equal(t.sent().filter((m) => /lot of messages/.test(m.text)).length, 1);
   });
 
   it('handles photos, groups, a missing chat and a TMS failure', async () => {

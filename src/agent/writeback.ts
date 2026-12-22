@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { TmsClient, TmsError, TmsUnavailableError } from '../tms/client.js';
 import type { Shipment } from '../tms/types.js';
+import { TMS_NOTE } from './extras.js';
 import type { PendingAction } from './conversation.js';
 
 export type WriteResult =
@@ -20,7 +21,7 @@ export function writeKey(ndrId: string, action: PendingAction): string {
 async function send(tms: TmsClient, awb: string, action: PendingAction, key: string): Promise<Shipment> {
   switch (action.type) {
     case 'reattempt':
-      return tms.scheduleReattempt(awb, { date: action.date, slot: action.slot, note: 'Customer confirmed on chat' }, key);
+      return tms.scheduleReattempt(awb, { date: action.date, slot: action.slot, note: action.note ? `Customer confirmed on chat. ${TMS_NOTE[action.note]}` : 'Customer confirmed on chat' }, key);
     case 'address':
       return tms.updateAddress(awb, action.address, key);
     case 'prepaid':
