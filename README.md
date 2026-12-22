@@ -64,7 +64,7 @@ Run them with `npm run eval -- data/blind_style.jsonl --verbose`, adding `--llm`
 
 ## Ops console
 
-[/console](https://dellivery-ndr-rescue-lemon.vercel.app/console) shows every chat with its timeline, filters, takeover and metrics. The login is not in this public repo; it is shared with the judges in the submission notes. Locally, set `OPS_USER`, `OPS_PASSWORD` and `OPS_SECRET` in `.env`.
+[/console](https://dellivery-ndr-rescue-lemon.vercel.app/console) shows every chat with its timeline, filters, takeover and metrics. For the hackathon the login is `admin` / `admin`, also shown on the login page, because the shipments there are sandbox data. A real deployment needs its own `OPS_PASSWORD`. Locally, set `OPS_USER`, `OPS_PASSWORD` and `OPS_SECRET` in `.env`.
 
 Most chats there are sandbox NDRs opened by the poller, with no real customer behind them, so the reply and rescue rates are low. The list opens on chats where someone replied.
 

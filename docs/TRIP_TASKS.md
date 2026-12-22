@@ -20,7 +20,7 @@ Done early, on 22 Dec (poller, webhook, `/api/ops/*`, metrics, tests). Go straig
 
 ## Thu 24 Dec: ops console + customer chat UI
 
-Done early, on 22 Dec: https://dellivery-ndr-rescue-lemon.vercel.app/console (login: OPS_USER / OPS_PASSWORD in Render → Environment). Go straight to the next task.
+Done early, on 22 Dec: https://dellivery-ndr-rescue-lemon.vercel.app/console (login: admin / admin, shown on the page). Go straight to the next task.
 
 ## Fri 25 Dec: per-brand config + harder eval
 

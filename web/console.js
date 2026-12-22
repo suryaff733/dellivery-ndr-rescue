@@ -74,6 +74,7 @@
     } catch (err) { $('loginError').textContent = err instanceof TypeError ? "Can't reach the API. It may be waking up; try again in a minute." : err.message; }
     $('loginBtn').disabled = false; $('loginBtn').textContent = 'Log in';
   });
+  $('mentorBtn').onclick = () => { if ($('loginBtn').disabled) return; $('user').value = $('password').value = 'admin'; $('login').requestSubmit(); };
   $('logout').onclick = () => showLogin();
 
   // ---------- data ----------
