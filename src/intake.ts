@@ -10,6 +10,11 @@ export interface IntakeStatus {
   lastError: string | null;
 }
 
+export interface WebhookStatus {
+  received: number;
+  opened: number; // conversations the webhook opened before the poller did
+}
+
 /**
  * Reads every page of the open NDR feed and opens a conversation for each NDR we have not
  * contacted. This is the source of truth: the TMS webhook is faster but drops events.
@@ -65,9 +70,10 @@ export class NdrPoller {
  * Fast path: the TMS posts ndr.created here. The caller is not authenticated, so nothing in the
  * body is trusted except the AWB, and the NDR itself is read back from the TMS.
  */
-export function registerWebhook(app: FastifyInstance, service: RescueService, tmsKey = config.tmsApiKey) {
+export function registerWebhook(app: FastifyInstance, service: RescueService, tmsKey = config.tmsApiKey, status: WebhookStatus = { received: 0, opened: 0 }) {
   let recent: number[] = [];
   app.post('/webhooks/tms', async (req, reply) => {
+    status.received += 1;
     const awb = findAwb(req.body);
     if (!awb) return reply.code(400).send({ error: 'awb is required' });
     if (!tmsKey) return reply.code(503).send({ error: 'intake is not configured' });
@@ -78,7 +84,7 @@ export function registerWebhook(app: FastifyInstance, service: RescueService, tm
     // Answer at once; a slow webhook reply could make the TMS give up on us.
     void (async () => {
       const ndr = await service.tms(tmsKey).getNdrByAwb(awb);
-      if (ndr) await service.startNew([ndr], tmsKey, 'poller');
+      if (ndr) status.opened += (await service.startNew([ndr], tmsKey, 'poller')).length;
     })().catch((err) => req.log.error({ err: (err as Error).message }, 'webhook intake failed; the poller will retry'));
     return reply.code(202).send({ accepted: true });
   });

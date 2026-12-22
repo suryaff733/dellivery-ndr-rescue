@@ -3,7 +3,7 @@ import { config } from './config.js';
 import { RescueService } from './service.js';
 import { TmsError } from './tms/client.js';
 import { registerCors, registerDemoRoutes } from './demo.js';
-import { registerWebhook, type IntakeStatus } from './intake.js';
+import { registerWebhook, type IntakeStatus, type WebhookStatus } from './intake.js';
 import { registerOpsRoutes } from './ops.js';
 
 export interface HealthInfo {
@@ -22,7 +22,8 @@ export async function buildServer(service: RescueService, health: HealthInfo = {
   app.options('/api/demo/*', async (_req, reply) => reply.code(204).send());
   app.options('/api/ops/*', async (_req, reply) => reply.code(204).send());
 
-  app.get('/health', async () => ({ ok: true, ...health }));
+  const webhook: WebhookStatus = { received: 0, opened: 0 };
+  app.get('/health', async () => ({ ok: true, ...health, webhook }));
 
   // ---------------- Eval hooks (used by the automated grader) ----------------
   if (config.evalHooksEnabled) {
@@ -52,7 +53,7 @@ export async function buildServer(service: RescueService, health: HealthInfo = {
 
   registerDemoRoutes(app, service);
   registerOpsRoutes(app, service);
-  registerWebhook(app, service);
+  registerWebhook(app, service, config.tmsApiKey, webhook);
 
   return app;
 }
