@@ -3,7 +3,7 @@ export type Lang = 'en' | 'hinglish' | 'hi' | 'ta';
 const TAMIL = /[\u0B80-\u0BFF]/;
 const DEVANAGARI = /[\u0900-\u097F]/;
 const HINGLISH_WORDS =
-  /\b(hai|hain|nahi|nahin|haan|han|kal|parso|parson|karo|kar|kya|kyun|mein|main|ghar|chahiye|bhej|bhejo|theek|thik|sahi|galat|toh|lunga|paas|tha|thi|ho|bhaiya|aa|jao|aaj|abhi|dopahar|subah|shaam|wapas|mat|ji|accha|acha|batao|kaun|pe|ka|ki|ko|ke|se|aur|hn|yr|yaar|sham|bhejdo|baje|zarurat|tum|log|hogi|hoga|tab|thoda|mujhe|naya|chalega|aap|ab)\b/gi;
+  /\b(hai|hain|nahi|nahin|haan|han|kal|parso|parson|karo|kar|kya|kyun|mein|main|ghar|chahiye|bhej|bhejo|theek|thik|sahi|galat|toh|lunga|paas|tha|thi|ho|bhaiya|aa|jao|aaj|abhi|dopahar|subah|shaam|wapas|mat|ji|accha|acha|batao|kaun|pe|ka|ki|ko|ke|se|aur|hn|yr|yaar|sham|bhejdo|baje|zarurat|tum|log|hogi|hoga|tab|thoda|mujhe|naya|chalega|aap|ab|aapka|naam|kitna|kitne|mera|kab|kahan|paise|dena|kaise)\b/gi;
 
 /**
  * Detects the language and script of one customer message.
@@ -17,7 +17,7 @@ export function detectLanguage(text: string): Lang | null {
   if (words.length === 0) return null;
   const hinglishHits = (text.match(HINGLISH_WORDS) ?? []).length;
   if (hinglishHits >= 1 && hinglishHits / words.length >= 0.2) return 'hinglish';
-  if (words.length <= 1 && /^(stop|ok|okay|yes|no)$/i.test(words[0] ?? '')) return null;
+  if (words.length <= 1 && /^(stop|ok|okay|yes|no|hi|hii|hello|hey|namaste|thanks)$/i.test(words[0] ?? '')) return null;
   return 'en';
 }
 

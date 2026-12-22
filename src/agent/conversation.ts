@@ -32,6 +32,10 @@ export interface Conversation {
   brand: string;
   city: string;
   pincode?: string; // on the order; missing on chats opened before 22 Dec
+  // For answering questions about the order; missing on chats opened before 23 Dec.
+  paymentMode?: string;
+  codAmount?: number;
+  items?: string[];
   reason: ReasonCode;
   customerName: string;
   language: Lang;

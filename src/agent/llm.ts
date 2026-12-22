@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import { maskPii, unmask } from './pii.js';
+import { TOPICS, type Topic } from './questions.js';
 import type { Intent, Understanding } from './rules.js';
 import type { ReasonCode, Slot } from '../tms/types.js';
 
@@ -15,7 +16,7 @@ export interface LlmContext {
   todayWeekday: string; // e.g. "Tuesday"
 }
 
-const INTENTS: Intent[] = ['stop', 'abuse', 'discount', 'off_topic', 'rto', 'prepaid', 'address', 'reattempt', 'yes', 'no', 'unclear'];
+const INTENTS: Intent[] = ['stop', 'abuse', 'discount', 'off_topic', 'rto', 'prepaid', 'address', 'reattempt', 'question', 'yes', 'no', 'unclear'];
 
 const SYSTEM = `You classify ONE customer chat message for an Indian courier's failed-delivery desk.
 The customer may write English, Hinglish (Hindi in Roman script), Hindi (Devanagari) or Tamil.
@@ -25,11 +26,12 @@ Return JSON only. Intents:
 - stop: asks to stop messages / unsubscribe / opt out
 - abuse: insults, swearing, angry abuse
 - discount: asks for discount, refund, cashback, free delivery, any price change
-- off_topic: unrelated to the delivery (cricket, shopping advice, jokes...)
+- off_topic: unrelated to the delivery (cricket, politics, restaurants, shopping advice, jokes...)
 - rto: did not order it, does not want it, wants it returned or cancelled
-- prepaid: wants to pay online / UPI / card instead of cash
+- prepaid: wants to pay online / UPI / card instead of cash, or asks if they can pay some way other than cash
 - address: gives a new or corrected address or pincode
 - reattempt: gives a day and/or time for delivery
+- question: asks about their order, the delivery, the courier, or who/what is chatting with them, without giving a day, address or decision. Set topic: greeting, thanks, identity (who are you), safe (is this genuine), order (which order, which product), amount (how much to pay), fee (extra or return charges), how_to_pay, where (where is it, status), why (why it failed), when (when can you come, which times), my_address (which address you have), call (wants a call, a phone number or a human), other (any other delivery question, such as damage, ID proof, change for cash or being away from home)
 - yes: agrees / confirms what the agent asked
 - no: disagrees / says it is wrong
 - unclear: anything else
@@ -40,6 +42,7 @@ const SCHEMA = {
   type: 'OBJECT',
   properties: {
     intent: { type: 'STRING', enum: INTENTS },
+    topic: { type: 'STRING', enum: [...TOPICS], nullable: true },
     day_offset: { type: 'INTEGER', nullable: true },
     slot: { type: 'STRING', enum: ['morning', 'afternoon', 'evening'], nullable: true },
     line1: { type: 'STRING', nullable: true },
@@ -109,6 +112,7 @@ async function callOnce(
     if (!raw) return null;
     const out = JSON.parse(raw) as {
       intent: Intent;
+      topic?: Topic | null;
       day_offset?: number | null;
       slot?: Slot | null;
       line1?: string | null;
@@ -120,6 +124,7 @@ async function callOnce(
       result: {
         intent,
         source: 'llm',
+        topic: intent === 'question' ? (out.topic && TOPICS.includes(out.topic) ? out.topic : 'other') : undefined,
         dayOffset: typeof out.day_offset === 'number' ? out.day_offset : undefined,
         slot: out.slot ?? undefined,
         line1: unmask(out.line1, tokens),

@@ -1,4 +1,5 @@
 import type { Slot } from '../tms/types.js';
+import { findTopic, wantsAddressChange, type Topic } from './questions.js';
 
 export type Intent =
   | 'stop' // opt out: never message again
@@ -9,12 +10,14 @@ export type Intent =
   | 'prepaid' // wants to pay online
   | 'address' // gives a corrected address (and/or pincode)
   | 'reattempt' // gives a day and/or slot
+  | 'question' // asks something about the order or about us: answer, then go on
   | 'yes'
   | 'no'
   | 'unclear';
 
 export interface Understanding {
   intent: Intent;
+  topic?: Topic; // for 'question'
   dayOffset?: number;
   slot?: Slot;
   line1?: string;
@@ -244,11 +247,21 @@ export function understandByRules(text: string, ctx: { todayWeekday: number; tod
   if (has(ABUSE_STRONG, t) || (has(ABUSE_MILD, t) && !wantsDelivery)) return { ...base, intent: 'abuse' };
   if (has(DISCOUNT, t)) return { ...base, intent: 'discount' };
 
+  const topic = has(OFF_TOPIC, t) ? undefined : findTopic(t);
+  // "Good morning" is not a delivery slot.
+  if (topic === 'greeting' || topic === 'thanks') return { ...base, intent: 'question', topic };
+
   const c = t.replace(MISLEADING, ' ');
   // "Not tomorrow" refuses the day, not the order.
   const dayRefused = clauses(t).some((x) => has(NEGATED, x) && dayIn(x, ctx.todayWeekday, ctx.today) !== undefined);
   if (has(RTO, c) || (has(NOT_WANTED, c) && !(dayRefused && dayOffset !== undefined) && !wantsDelivery)) return { ...base, intent: 'rto' };
   if (has(PREPAID, c) || (has(NO_CASH, c) && !wantsDelivery)) return { ...base, intent: 'prepaid' };
+
+  // A day or time in the message is an answer, even inside a question ("can you come tomorrow evening?").
+  if (dayOffset === undefined && slot === undefined && !dayRefused) {
+    if (wantsAddressChange(t)) return { ...base, intent: 'address' };
+    if (topic) return { ...base, intent: 'question', topic };
+  }
 
   if (has(ADDRESS_HINT, t)) {
     const a = parseAddress(t);

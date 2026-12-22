@@ -8,6 +8,7 @@ import { applyTone, MSG, openingFor } from './messages.js';
 import { brandConfig, brandLanguage, type ActionType, type BrandConfig } from './brands.js';
 import { cityForPincode, cityReply, findCity } from './city.js';
 import { asciiDigits } from './pii.js';
+import { answer, NEXT } from './questions.js';
 import { endsWithYes, isValidPincodeFormat, startsWithYes, understandByRules, type Understanding } from './rules.js';
 import { writeOptOut, writeOutcome } from './writeback.js';
 
@@ -35,6 +36,9 @@ export function newConversation(id: string, ndr: NdrEvent, source: Conversation[
     brand: ndr.brand,
     city: ndr.address.city,
     pincode: ndr.address.pincode,
+    paymentMode: ndr.payment_mode,
+    codAmount: ndr.cod_amount,
+    items: (ndr.items ?? []).map((i) => (i.qty > 1 ? `${i.name} x${i.qty}` : i.name)),
     reason: ndr.reason_code,
     customerName: ndr.customer.name.split(' ')[0] ?? 'there',
     language: brandLanguage(brand(ndr.brand), openingLanguage(ndr.customer.preferred_language, ndr.address.city)),
@@ -129,12 +133,14 @@ export async function handleCustomerMessage(conv: Conversation, rawText: string,
     }
     u ??= { intent: 'unclear', source: 'rules' };
   }
-  ev('UNDERSTOOD', { intent: u.intent, source: u.source, language: L, dayOffset: u.dayOffset, slot: u.slot });
+  ev('UNDERSTOOD', { intent: u.intent, topic: u.topic, source: u.source, language: L, dayOffset: u.dayOffset, slot: u.slot });
 
   if (conv.state === 'awaiting_reply') conv.state = 'collecting';
   if (conv.state === 'resolved' && !['stop', 'abuse'].includes(u.intent)) {
     // Already done: do not write again. Repeat the confirmation of what we did.
-    if (conv.outcome) say(doneMessage(conv.outcome, L), 'done');
+    // A question still gets its answer, unless what we booked is the answer.
+    if (u.intent === 'question' && !['where', 'why', 'when', 'amount', 'how_to_pay', 'my_address'].includes(u.topic ?? 'other')) say(answerFor(u, conv, cfg, deps), 'done');
+    else if (conv.outcome) say(doneMessage(conv.outcome, L), 'done');
     return step;
   }
 
@@ -207,7 +213,27 @@ export async function handleCustomerMessage(conv: Conversation, rawText: string,
       }
       say(m.unclear, 'unclear');
       return step;
+    case 'question': {
+      // Answer, then ask again whatever we were waiting for. lastQuestion stays, so the next reply is read correctly.
+      const waiting = conv.lastQuestion;
+      const reply = answerFor(u, conv, cfg, deps);
+      if (conv.pending) {
+        say(reply, waiting);
+        say(confirmQuestion(conv.pending, L), waiting);
+      } else {
+        const next = conv.state === 'handed_off' || conv.state === 'closed' ? '' : nextQuestion(conv, now);
+        // Some answers already ask for the next step themselves.
+        const done = !next || (u.topic === 'my_address' && next === m.askAddress);
+        say(done ? reply : `${reply} ${next}`, waiting);
+      }
+      return step;
+    }
     case 'address':
+      // "Can I change my address?": whatever we asked before no longer waits for a yes.
+      if (!u.line1 && !u.pincode && !conv.draft.line1) {
+        conv.pending = null;
+        conv.state = 'collecting';
+      }
       return handleAddress(conv, u, deps, step, say, ev);
     case 'reattempt':
       return handleReattempt(conv, u, now, step, say);
@@ -230,6 +256,35 @@ function sameRequest(pending: PendingAction, u: Understanding, now: Date): boole
   if (pending.type !== 'reattempt') return true;
   const day = u.dayOffset === undefined ? null : checkReattemptDate(u.dayOffset, now);
   return (!day || (day.ok && day.date === pending.date)) && (!u.slot || u.slot === pending.slot);
+}
+
+function answerFor(u: Understanding, conv: Conversation, cfg: BrandConfig, deps: EngineDeps): string {
+  return answer(u.topic ?? 'other', conv.language, conv, { contact: deps.opsContact, onlineAllowed: cfg.allowed_actions.includes('prepaid') });
+}
+
+function confirmQuestion(p: PendingAction, lang: Lang): string {
+  const m = MSG[lang];
+  switch (p.type) {
+    case 'reattempt':
+      return m.confirmReattempt(p.date, p.slot);
+    case 'address':
+      return m.confirmAddress({ ...p.address, landmark: p.address.landmark ?? '' });
+    case 'prepaid':
+      return m.confirmPrepaid;
+    case 'rto':
+      return m.confirmRto;
+  }
+}
+
+/** What we still need from the customer, asked again after answering their question. */
+function nextQuestion(conv: Conversation, now: Date): string {
+  const m = MSG[conv.language];
+  const q = conv.lastQuestion;
+  if (q === 'ask_slot') return m.askSlot(addDaysSafe(conv, now));
+  if (q === 'ask_city') return m.askCity(conv.draft.pincode ?? '');
+  if (q === 'ask_address' || q === 'ask_pincode' || (q === 'opening' && conv.reason === 'ADDRESS_ISSUE')) return m.askAddress;
+  if (q === 'opening' && conv.reason === 'CUSTOMER_REFUSED') return NEXT[conv.language].wanted;
+  return NEXT[conv.language].again;
 }
 
 function addDaysSafe(conv: Conversation, now: Date): string {
