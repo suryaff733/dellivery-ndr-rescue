@@ -147,6 +147,25 @@
   }
   setInterval(poll, 4000);
 
+  /**
+   * The connection dropped after sending (a server restart, weak signal). The server may well have handled
+   * the message, so read the saved chat instead of sending again. Returns the replies, or null if it never arrived.
+   */
+  async function recover() {
+    let arrived = false;
+    for (let i = 0; i < 10; i++) {
+      await wait(2000);
+      try {
+        const { messages } = await api(`/api/demo/conversations/${convId}/messages`);
+        const rest = messages.slice(shown.length);
+        arrived = messages.length >= shown.length;
+        if (rest.length) return rest;
+        if (i >= 4) break;
+      } catch { /* still down */ }
+    }
+    return arrived ? [] : null;
+  }
+
   async function send(t) {
     t = (t ?? text.value).trim();
     if (!t || !convId || busy) return;
@@ -160,7 +179,13 @@
       if (!r.messages.length) bubble('system', 'No reply: the bot stays silent here (opted out or handed to a person).');
       await say(r.messages);
     } catch (e) {
-      typing(false); bubble('system', e.message);
+      const rest = e instanceof TypeError ? await recover() : null; // TypeError: fetch got no answer at all
+      typing(false);
+      if (rest) rest.forEach((m) => bubble(m.role, m.text));
+      else {
+        chat.querySelector('.msg.customer:last-of-type')?.remove(); shown.pop(); text.value = t;
+        bubble('system', e instanceof TypeError ? 'No connection. Your message was not sent, try again.' : e.message);
+      }
     }
     setBusy(false); text.focus({ preventScroll: true });
     refresh();
