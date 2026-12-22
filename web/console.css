@@ -2,7 +2,7 @@
 .error { color: var(--bad); font-size: 14px; min-height: 1.5em; }
 
 .login { width: min(400px, calc(100% - 32px)); margin: 8vh auto; padding: 32px; display: grid; gap: 15px; background: var(--card); border-radius: 24px; box-shadow: var(--shadow); }
-.login > .icon { width: 52px; height: 52px; padding: 11px; border-radius: 16px; background: var(--accent-soft); color: var(--accent); }
+.login > .icon { width: 52px; height: 52px; padding: 11px; border-radius: 16px; background: var(--accent-soft); color: var(--link); }
 .login h1 { font-size: 26px; } .login > p:not(.error) { color: var(--muted); margin-top: -8px; }
 .login label { display: grid; gap: 5px; font-weight: 500; font-size: 14px; } .login input { font-weight: 400; font-size: 16px; background: var(--soft); }
 
@@ -25,6 +25,7 @@
 .list .loading > div { flex: 1; display: grid; gap: 6px; } .list .loading > .bone { border-radius: 50%; }
 .list button:hover { background: var(--soft); }
 .list button[aria-current="true"] { background: var(--accent-soft); }
+[data-theme='dark'] .list button[aria-current="true"] :is(.face, .tag) { background: #3b3b42; }
 .list button:focus-visible { outline-offset: -3px; }
 .face { flex: none; width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-weight: 600; }
 .info { flex: 1; min-width: 0; display: grid; }
@@ -50,6 +51,7 @@
 .thread .msg { max-width: min(82%, 560px); }
 .thread .error { padding: 0 18px 10px; } .thread .error:empty { display: none; }
 .msg small { display: block; margin-top: 2px; font-size: 12.5px; color: var(--muted); }
+.msg.customer small { color: inherit; opacity: .8; }
 .history { overflow-y: auto; padding: 18px 20px; border-left: 1px solid var(--line); font-size: 14px; }
 
 @media (max-width: 1080px) {
